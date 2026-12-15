@@ -1,0 +1,20 @@
+# Web API
+fastapi==0.168.1
+uvicorn[standard]==0.57.0
+
+# Validation and settings
+pydantic==2.14.4
+pydantic-settings==2.16.4
+email-validator==2.4.0
+
+# Database
+SQLAlchemy==2.1.10
+psycopg[binary]==3.3.10
+pgvector==0.5.1
+alembic==1.20.1
+
+# LLM providers and HTTP
+openai==3.69.1
+anthropic==2.21.0
+httpx==0.29.0
+python-dotenv==1.2.4
