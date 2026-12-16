@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     anthropic_api_key: str = ""
     embedding_model: str = "text-embedding-3-small"
     embedding_dim: int = 1536
+    embedding_provider: Literal["openai", "fake"] = "openai"
 
     # Email
     lead_email_to: str = "info@moinsystemsai.com"
