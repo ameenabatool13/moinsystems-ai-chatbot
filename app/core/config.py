@@ -24,7 +24,8 @@ class Settings(BaseSettings):
     embedding_model: str = "text-embedding-3-small"
     embedding_dim: int = 1536
     embedding_provider: Literal["openai", "fake"] = "openai"
-
+    retrieval_top_k: int = 5
+    retrieval_min_score: float = 0.30
     # Email
     lead_email_to: str = "info@moinsystemsai.com"
 
