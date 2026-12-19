@@ -112,6 +112,10 @@ admin endpoints require `ADMIN_TOKEN`. Staging and production also require an
 `APP_SECRET` of at least 32 characters. Live reindexing is not implemented and
 returns `501 Not Implemented`.
 
+Keep `TRUSTED_PROXY=false` unless the application is behind Render's proxy.
+When enabled, the rate limiter trusts the final address in `X-Forwarded-For`,
+which must be appended by that proxy.
+
 The health endpoint returns `200` when the database is reachable and `503` when it is not. It never exposes connection details.
 
 ## Run the tests

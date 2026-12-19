@@ -36,6 +36,7 @@ class ChatOrchestrator:
         lead_state: LeadState | None = None,
         lead_data: dict | None = None,
         telemetry: dict | None = None,
+        expected_field: str | None = None,
     ) -> tuple[str, Intent, dict]:
         settings = get_settings()
         intent = detect_intent(message)
@@ -50,12 +51,29 @@ class ChatOrchestrator:
         ]
 
         lead_state = lead_state or LeadState()
-        lead_data = extract_lead_fields(message, lead_data)
         if lead_state.state != "submitted" and intent in {
             Intent.PRICING_QUOTE,
             Intent.HIGH_BUYING_INTENT,
         }:
             lead_state.state = "collecting"
+        if expected_field is None and lead_state.state in {
+            "collecting",
+            "ready",
+            "failed_retryable",
+        }:
+            expected_field = next(
+                iter(
+                    field_name
+                    for field_name in ("full_name", "email", "contact_number")
+                    if not (lead_data or {}).get(field_name)
+                ),
+                None,
+            )
+        lead_data = extract_lead_fields(
+            message,
+            lead_data,
+            expected_field=expected_field,
+        )
         for field_name in ("full_name", "email", "contact_number"):
             if lead_data.get(field_name):
                 lead_state.collected_fields.add(field_name)

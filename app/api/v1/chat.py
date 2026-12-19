@@ -18,6 +18,7 @@ from app.leads.service import (
     update_lead,
 )
 from app.leads.validation import LeadCapture
+from app.chat.intent import Intent, detect_intent
 from app.llm.base import LLMProviderError
 from app.llm.factory import get_llm_provider
 from app.schemas.chat import ChatMessageRequest, ChatMessageResponse
@@ -62,6 +63,17 @@ def send_chat_message(payload: ChatMessageRequest, request: Request):
             ]
             lead_state = LeadState.from_dict(session.lead_state)
             lead_data = dict(session.lead_data or {})
+            expected_field = None
+            starts_collection = detect_intent(payload.message) in {
+                Intent.PRICING_QUOTE,
+                Intent.HIGH_BUYING_INTENT,
+            }
+            if lead_state.state in {
+                "collecting",
+                "ready",
+                "failed_retryable",
+            } or starts_collection:
+                expected_field = next(iter(missing_required_fields(lead_data)), None)
 
             reply, intent, _ = get_orchestrator().handle(
                 payload.session_token,
@@ -70,11 +82,16 @@ def send_chat_message(payload: ChatMessageRequest, request: Request):
                 lead_state=lead_state,
                 lead_data=lead_data,
                 telemetry=telemetry,
+                expected_field=expected_field,
             )
             request.state.intent = intent.value
             request.state.retrieval_count = telemetry.get("retrieval_count", 0)
             request.state.tool_outcome = telemetry.get("tool_outcome", "unknown")
-            lead_data = extract_lead_fields(payload.message, lead_data)
+            lead_data = extract_lead_fields(
+                payload.message,
+                lead_data,
+                expected_field=expected_field,
+            )
             lead_state = LeadState.from_dict(lead_state.to_dict())
 
             db.add(ChatMessage(session_id=session.id, role="user", content=payload.message, intent=intent.value))

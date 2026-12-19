@@ -315,6 +315,7 @@ class LeadFlowDB:
         self.session = session
         self.lead = None
         self.notification = None
+        self.notifications = []
         self.messages = []
         self.session_id = uuid4()
         self.session.id = self.session_id
@@ -355,6 +356,7 @@ class LeadFlowDB:
             value.id = value.id or uuid4()
         elif isinstance(value, EmailNotification):
             self.notification = value
+            self.notifications.append(value)
             value.id = value.id or uuid4()
         elif isinstance(value, ChatMessage):
             self.messages.append(value)
@@ -367,7 +369,17 @@ class LeadFlowDB:
 
 
 class ReadyLeadOrchestrator:
-    def handle(self, session_token, message, *, history, lead_state, lead_data, telemetry=None):
+    def handle(
+        self,
+        session_token,
+        message,
+        *,
+        history,
+        lead_state,
+        lead_data,
+        telemetry=None,
+        expected_field=None,
+    ):
         if lead_state.state != "submitted" and not lead_state.collected_fields.issuperset(
             {"full_name", "email", "contact_number"}
         ):
@@ -421,37 +433,64 @@ def _mock_lead_chat(monkeypatch, provider):
     return db, session
 
 
-def test_ready_chat_lead_sends_and_persists_notification(monkeypatch, caplog):
+def test_ready_chat_lead_sends_and_persists_notification(monkeypatch):
     import json
     import logging
+    from logging import Handler
 
     from app.email.service import FakeEmailProvider
 
-    db, _ = _mock_lead_chat(monkeypatch, FakeEmailProvider())
-    caplog.set_level(logging.INFO, logger="app.request")
-    response = TestClient(app).post(
-        "/api/v1/chat/messages",
-        json={
-            "session_token": "session-valid-123456",
-            "message": "Here is my price question, sara@example.com, 03001234567",
-        },
-    )
+    provider = FakeEmailProvider()
+    db, _ = _mock_lead_chat(monkeypatch, provider)
+    captured_records = []
+
+    class CaptureRequestLogs(Handler):
+        def emit(self, record):
+            captured_records.append(record)
+
+    request_logger = logging.getLogger("app.request")
+    handler = CaptureRequestLogs()
+    request_logger.addHandler(handler)
+    try:
+        response = TestClient(app).post(
+            "/api/v1/chat/messages",
+            json={
+                "session_token": "session-valid-123456",
+                "message": "Here is my price question, sara@example.com, 03001234567",
+            },
+        )
+    finally:
+        request_logger.removeHandler(handler)
+
     assert response.status_code == 200
     assert response.json()["lead_state"]["state"] == "submitted"
     assert "sent to our team" in response.json()["reply"]
     assert db.lead.email == "sara@example.com"
-    assert db.notification.status == "sent"
+    assert provider.sent_count == 1
+    assert len(db.notifications) == 1
+    assert db.notifications[0].status == "sent"
     records = [
         json.loads(record.getMessage())
-        for record in caplog.records
+        for record in captured_records
         if record.name == "app.request"
     ]
+    assert len(records) == 1
     assert records[-1]["intent"] == "pricing_quote"
     assert records[-1]["retrieval_count"] == 2
     assert records[-1]["tool_outcome"] == "email_sent"
-    assert "sara@example.com" not in caplog.text
-    assert "03001234567" not in caplog.text
-    assert "Here is my price question" not in caplog.text
+    assert {
+        "request_id",
+        "path",
+        "status",
+        "latency_ms",
+        "intent",
+        "retrieval_count",
+        "tool_outcome",
+    }.issubset(records[0])
+    log_text = "\n".join(record.getMessage() for record in captured_records)
+    assert "sara@example.com" not in log_text
+    assert "03001234567" not in log_text
+    assert "Here is my price question" not in log_text
 
 
 def test_email_failure_keeps_lead_retryable_without_false_success(monkeypatch):
@@ -539,6 +578,28 @@ def test_submitted_lead_does_not_resend_after_pricing_question(monkeypatch):
     assert response.status_code == 200
     assert response.json()["lead_state"]["state"] == "submitted"
     assert provider.sent_count == 0
+
+
+def test_chat_endpoint_passes_expected_name_field(monkeypatch):
+    import app.api.v1.chat as chat_module
+
+    session = _lead_flow_session()
+    session.lead_state = {"state": "collecting", "collected_fields": []}
+    session.lead_data = {}
+    db = LeadFlowDB(session)
+    monkeypatch.setattr(chat_module, "Session", lambda *args, **kwargs: db)
+    monkeypatch.setattr(
+        chat_module,
+        "load_active_session",
+        lambda db, token, **kwargs: session,
+    )
+    monkeypatch.setattr(chat_module, "get_orchestrator", lambda: ReadyLeadOrchestrator())
+    response = TestClient(app).post(
+        "/api/v1/chat/messages",
+        json={"session_token": "plain-name-session-1234", "message": "Sara Khan"},
+    )
+    assert response.status_code == 200
+    assert session.lead_data["full_name"] == "Sara Khan"
 
 
 def test_lead_capture_submits_notification_in_same_request(monkeypatch):

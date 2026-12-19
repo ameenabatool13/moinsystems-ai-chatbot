@@ -319,10 +319,57 @@ def test_forwarded_ip_is_used_only_when_proxy_is_trusted(monkeypatch):
         ),
         raise_server_exceptions=False,
     )
-    headers["X-Forwarded-For"] = "198.51.100.1"
+    headers["X-Forwarded-For"] = "192.0.2.1, 198.51.100.1"
     assert trusted.post("/api/v1/chat/messages", json=body, headers=headers).status_code != 429
-    headers["X-Forwarded-For"] = "203.0.113.1"
+    headers["X-Forwarded-For"] = "203.0.113.77, 198.51.100.1"
+    assert trusted.post("/api/v1/chat/messages", json=body, headers=headers).status_code == 429
+    headers["X-Forwarded-For"] = "192.0.2.1, 198.51.100.2"
     assert trusted.post("/api/v1/chat/messages", json=body, headers=headers).status_code != 429
+
+
+def test_request_logs_one_json_line_without_visitor_data(monkeypatch):
+    import json
+    import logging
+    from logging import Handler
+
+    records = []
+
+    class CaptureRequestLogs(Handler):
+        def emit(self, record):
+            records.append(record)
+
+    request_logger = logging.getLogger("app.request")
+    handler = CaptureRequestLogs()
+    request_logger.addHandler(handler)
+    try:
+        response = TestClient(app).get("/api/v1/health")
+    finally:
+        request_logger.removeHandler(handler)
+
+    assert response.status_code in {200, 503}
+    request_records = [
+        json.loads(record.getMessage())
+        for record in records
+        if record.name == "app.request"
+        and json.loads(record.getMessage()).get("path") == "/api/v1/health"
+    ]
+    assert len(request_records) == 1
+    record = request_records[0]
+    assert {
+        "request_id",
+        "path",
+        "status",
+        "latency_ms",
+        "intent",
+        "retrieval_count",
+        "tool_outcome",
+    }.issubset(record)
+    assert record["status"] == response.status_code
+    assert record["latency_ms"] >= 0
+    serialized_lines = "\n".join(record.getMessage() for record in records)
+    assert "message text" not in serialized_lines.lower()
+    assert "visitor@example.com" not in serialized_lines
+    assert "03001234567" not in serialized_lines
 
 
 def test_gitignore_is_utf8_without_bom():

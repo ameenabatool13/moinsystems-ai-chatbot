@@ -1,12 +1,28 @@
 import json
 import logging
 import time
+from datetime import datetime, timezone
 from uuid import uuid4
 
 from fastapi import Request
 from starlette.middleware.base import BaseHTTPMiddleware
 
 logger = logging.getLogger("app.request")
+
+
+class JsonLogFormatter(logging.Formatter):
+    def format(self, record: logging.LogRecord) -> str:
+        message = record.getMessage()
+        try:
+            payload = json.loads(message)
+        except json.JSONDecodeError:
+            payload = {"message": message}
+        if not isinstance(payload, dict):
+            payload = {"message": message}
+        payload.setdefault("timestamp", datetime.now(timezone.utc).isoformat())
+        payload["level"] = record.levelname
+        payload["logger"] = record.name
+        return json.dumps(payload, separators=(",", ":"), ensure_ascii=False)
 
 
 class JsonRequestLogMiddleware(BaseHTTPMiddleware):

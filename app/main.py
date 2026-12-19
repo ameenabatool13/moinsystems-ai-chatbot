@@ -1,5 +1,7 @@
 import json
+import logging
 import math
+import sys
 import time
 from collections import defaultdict, deque
 
@@ -10,7 +12,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.api.v1 import admin, chat, health, leads, sessions
 from app.core.config import get_settings
-from app.core.logging import JsonRequestLogMiddleware
+from app.core.logging import JsonLogFormatter, JsonRequestLogMiddleware
 
 
 class BodyLimitMiddleware(BaseHTTPMiddleware):
@@ -82,7 +84,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         if settings.trusted_proxy:
             forwarded_for = request.headers.get("x-forwarded-for", "")
             if forwarded_for.strip():
-                remote_ip = forwarded_for.split(",", 1)[0].strip()
+                remote_ip = forwarded_for.rsplit(",", 1)[-1].strip()
 
         body = await request.body()
         received = False
@@ -170,4 +172,17 @@ def create_app():
     )
 
 
+def configure_logging(log_level: str) -> None:
+    level = logging.getLevelName(log_level.upper())
+    if not isinstance(level, int):
+        raise ValueError(f"Invalid LOG_LEVEL: {log_level}")
+    handler = logging.StreamHandler(sys.stdout)
+    handler.setFormatter(JsonLogFormatter())
+    root_logger = logging.getLogger()
+    root_logger.handlers.clear()
+    root_logger.addHandler(handler)
+    root_logger.setLevel(level)
+
+
+configure_logging(get_settings().log_level)
 app = create_app()

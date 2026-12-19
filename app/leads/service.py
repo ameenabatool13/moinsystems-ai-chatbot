@@ -13,7 +13,12 @@ from app.leads.validation import LeadCapture, normalize_email, normalize_phone
 PLACEHOLDERS = {"n/a", "none", "null", "asdf", "123456", "test"}
 
 
-def extract_lead_fields(message: str, existing: dict | None = None) -> dict:
+def extract_lead_fields(
+    message: str,
+    existing: dict | None = None,
+    *,
+    expected_field: str | None = None,
+) -> dict:
     data = dict(existing or {})
     text = re.sub(r"\s+", " ", message).strip()
 
@@ -24,27 +29,67 @@ def extract_lead_fields(message: str, existing: dict | None = None) -> dict:
         except ValueError:
             pass
 
-    name_match = re.search(
-        r"\b(?i:my name is|this is|i am)\s+"
-        r"([A-Z][a-z]*(?:\s+[A-Z][a-z]*){0,3})"
-        r"(?!\s+[A-Z][a-z]*)(?=\s|[,.\d]|$)",
+    excluded_name_starts = (
+        r"interested|looking|not|trying|ready|wondering|hi|hello|yes|no|"
+        r"a|an|the|from|in|here"
+    )
+    name_prefix = re.match(
+        r"(?i)^(?:my name is|this is|i am)\s+(.+)$",
         text,
     )
-    if name_match:
-        name = name_match.group(1).strip()
-        if (
-            name.lower() not in PLACEHOLDERS
-            and not re.match(
-                r"(?i)^(?:interested|looking|not|trying|a|an|the|from|in|ready|here|wondering)\b",
-                name,
-            )
-        ):
-            data["full_name"] = name
+    name = None
+    if name_prefix:
+        candidate = re.match(
+            r"[A-Za-z][A-Za-z'-]*(?:\s+[A-Za-z][A-Za-z'-]*)*",
+            name_prefix.group(1),
+        )
+        if candidate:
+            words = candidate.group(0).split()
+            stop_words = {"and", "my", "email", "phone", "number"}
+            words = words[: next(
+                (index for index, word in enumerate(words) if word.lower() in stop_words),
+                len(words),
+            )]
+            if words and len(words) <= 4:
+                # Do not absorb lowercase trailing prose after an already capitalized name.
+                if words[0][0].isupper():
+                    words = words[: next(
+                        (index for index, word in enumerate(words[1:], 1) if word[0].islower()),
+                        len(words),
+                    )]
+                name = " ".join(words)
+    is_question = "?" in text or re.match(
+        r"(?i)^(?:do|does|did|can|could|would|will|what|when|where|why|who|"
+        r"how|is|are|am|have|has|should|may)\b",
+        text,
+    )
+    if (
+        name is None
+        and not name_prefix
+        and expected_field == "full_name"
+        and not is_question
+    ):
+        candidate = re.fullmatch(
+            r"[A-Za-z][A-Za-z'-]*(?:[ ]+[A-Za-z][A-Za-z'-]*){0,3}",
+            text,
+        )
+        if candidate:
+            name = candidate.group(0)
 
-    phone_match = re.search(r"(?:\+\d[\d\-\s().]{6,14}\d|\b\d{10,15}\b)", text)
-    if phone_match:
+    if name and name.lower() not in PLACEHOLDERS and not re.match(
+        rf"(?i)^(?:{excluded_name_starts})\b",
+        name,
+    ):
+        data["full_name"] = name.title()
+
+    for phone_match in re.finditer(r"(?<![\w+])\+?\d(?:[\d\s().-]*\d)?(?!\w)", text):
+        formatted_phone = phone_match.group(0).strip()
+        compact_phone = re.sub(r"[\s().-]", "", formatted_phone)
+        if not re.fullmatch(r"\+?\d{10,15}", compact_phone):
+            continue
         try:
-            data["contact_number"] = normalize_phone(phone_match.group(0))
+            data["contact_number"] = normalize_phone(formatted_phone)
+            break
         except ValueError:
             pass
 
@@ -52,13 +97,38 @@ def extract_lead_fields(message: str, existing: dict | None = None) -> dict:
     if company_match:
         data["company_name"] = company_match.group(1).strip()
 
-    for field_name, pattern in (
-        ("timeline", r"\b(?:timeline|start)\s*(?:is|:)?\s*([A-Za-z0-9][A-Za-z0-9 ,.-]{2,99})"),
-        ("budget_range", r"\b(?:budget|budget range)\s*(?:is|:)?\s*([A-Za-z0-9][A-Za-z0-9 ,.$+-]{2,99})"),
-    ):
-        match = re.search(pattern, text, re.I)
-        if match:
-            data[field_name] = match.group(1).strip()
+    timeline_match = re.search(
+        r"\btimeline\s*(?:is|:)\s*([^;?.]{2,100})",
+        text,
+        re.I,
+    )
+    if timeline_match:
+        data["timeline"] = timeline_match.group(1).strip()
+    else:
+        timeline_match = re.search(
+            r"\b(within|in)\s+(\d{1,3}\s+(?:weeks?|months?))\b",
+            text,
+            re.I,
+        )
+        if timeline_match:
+            data["timeline"] = f"{timeline_match.group(1)} {timeline_match.group(2)}"
+
+    budget_match = re.search(
+        r"\bbudget\s*(?:is|:)\s*([^;?.]{2,100})",
+        text,
+        re.I,
+    )
+    if budget_match:
+        data["budget_range"] = budget_match.group(1).strip()
+    else:
+        budget_match = re.search(
+            r"\b\d[\d,]*(?:\.\d+)?\s*[-–]\s*\d[\d,]*(?:\.\d+)?\s*"
+            r"(?:dollars?|usd|pkr)\b",
+            text,
+            re.I,
+        )
+        if budget_match:
+            data["budget_range"] = budget_match.group(0).strip()
 
     return data
 
