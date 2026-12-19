@@ -7,6 +7,7 @@ Backend API for the MoinSystems public website chatbot, built with FastAPI, Post
 - Python 3.11.9 (pinned in `.python-version`)
 - A PostgreSQL database with the `pgvector` extension enabled (for example Neon, Supabase or Render Postgres)
 - Git
+- An OpenAI API key for real embeddings (not needed for pipeline testing, see below)
 
 ## Setup
 
@@ -32,17 +33,47 @@ Backend API for the MoinSystems public website chatbot, built with FastAPI, Post
    Open `.env` and set at least `DATABASE_URL` to your PostgreSQL connection string.
    Never commit `.env`. It is listed in `.gitignore`.
 
+Do not rename or move the project folder after creating `.venv`, because the
+virtual environment stores absolute paths. If you must, delete `.venv` and recreate it.
+
 ## Run the database migrations
 
 ```powershell
 alembic upgrade head
 ```
 
-This enables pgvector and creates all six tables. To check the connection on its own:
+This enables pgvector, creates all six tables and adds the vector index. To check the connection on its own:
 
 ```powershell
 python -m scripts.check_db
 ```
+
+## Load the knowledge base (RAG ingestion)
+
+The dataset is not stored in the repository. Put the approved dataset
+workbook at `data/MoinSystems_RAG_Dataset_v2.xlsx`, then run these in order:
+
+```powershell
+python -m scripts.xlsx_to_jsonl      # xlsx -> data/rag_dataset_v2.jsonl
+python -m scripts.validate_dataset   # schema, duplicate IDs, text checks
+alembic upgrade head                 # tables + vector index
+python -m scripts.ingest_rag         # embed and upsert (safe to re-run)
+python -m scripts.verify_ingestion   # checks + docs/ingestion_validation_report.md
+```
+
+What each step does:
+
+- `xlsx_to_jsonl` reads the `RAG_Knowledge` sheet and writes one JSON record per line.
+- `validate_dataset` checks required fields, duplicate IDs and empty text, and lists records that mention a CRM.
+- `ingest_rag` normalizes the text, creates embeddings and upserts one chunk per record by its stable ID. Running it again updates changed records and skips unchanged ones, so no duplicates are created.
+- `verify_ingestion` checks counts, embeddings, vector dimensions, metadata, the index and a similarity query, then writes the report.
+
+Embeddings are controlled by `EMBEDDING_PROVIDER` in `.env`:
+
+- `openai` uses the OpenAI embedding model and needs `OPENAI_API_KEY`.
+- `fake` creates repeatable dummy vectors. Use it only to test the pipeline. The vectors have no meaning for search, so re-run ingestion with `openai` before using retrieval.
+
+Changing the provider or model changes every record's fingerprint, so the next `ingest_rag` run re-embeds all records automatically.
 
 ## Run the app
 
@@ -71,8 +102,11 @@ moin-ai-chatbot/
 │   ├── api/v1/         # API routes (health endpoint)
 │   ├── core/           # Settings loaded from environment variables
 │   ├── db/             # Database engine, models and Alembic migrations
+│   ├── rag/            # Dataset loading, validation, normalizing, embeddings, ingestion
 │   └── main.py         # FastAPI app entry point
-├── scripts/            # Helper scripts (for example check_db.py)
+├── data/               # Local dataset files (not committed)
+├── docs/               # Generated reports (ingestion validation report)
+├── scripts/            # Command-line helpers (conversion, validation, ingestion, checks)
 ├── tests/              # Automated tests
 ├── .env.example        # Template for local settings (no real secrets)
 ├── alembic.ini         # Alembic configuration
@@ -90,9 +124,11 @@ All settings come from environment variables (see `.env.example`). The main ones
 | `DATABASE_URL` | PostgreSQL connection string |
 | `ALLOWED_ORIGINS` | Comma-separated list of allowed frontend origins |
 | `LLM_PROVIDER` | `openai` or `anthropic` |
+| `EMBEDDING_PROVIDER` | `openai` (real) or `fake` (pipeline testing only) |
 | `EMBEDDING_MODEL` / `EMBEDDING_DIM` | Embedding model and its vector size |
 
 ## Notes
 
 - Leads are used only to send a notification email. There is no CRM integration.
 - Changing the embedding model to one with a different vector size requires a new migration.
+- Two dataset records are flagged `requires_verified_source_material` (portfolio and tech stack). They are loaded but marked in their metadata until the company supplies verified content.
