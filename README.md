@@ -105,6 +105,11 @@ Day 5 session and lead endpoints:
 `SESSION_TTL_HOURS` controls session expiry. Lead details are stored only for
 follow-up email delivery and are never submitted to a CRM.
 
+Day 6 email and security settings are documented in `.env.example`.
+Use `EMAIL_PROVIDER=fake` for offline tests. SMTP credentials are only needed
+for live email delivery. Internal notification and reindex endpoints require
+`APP_SECRET`- or `ADMIN_TOKEN`-based authorization headers.
+
 The health endpoint returns `200` when the database is reachable and `503` when it is not. It never exposes connection details.
 
 ## Run the tests

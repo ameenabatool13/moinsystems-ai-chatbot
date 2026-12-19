@@ -36,6 +36,20 @@ class Settings(BaseSettings):
     retrieval_min_score: float = 0.30
     # Email
     lead_email_to: str = "info@moinsystemsai.com"
+    email_provider: Literal["smtp", "fake"] = "fake"
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_from: str = "noreply@moinsystemsai.com"
+    smtp_use_tls: bool = True
+    smtp_timeout_seconds: float = 15.0
+    email_max_retries: int = 2
+    rate_limit_chat: str = "10/minute"
+    rate_limit_lead: str = "5/minute"
+    rate_limit_ip: str = "60/minute"
+    max_request_body_bytes: int = 1_048_576
+    admin_token: str = ""
 
     @field_validator("allowed_origins", mode="before")
     @classmethod
