@@ -8,6 +8,7 @@ from app.llm.base import LLMProvider
 from app.rag.context import build_context
 from app.rag.prompts import TOOL_POLICY, UNKNOWN_FALLBACK, build_prompt_layers
 from app.rag.retriever import retrieve
+from app.leads.service import extract_lead_fields
 
 
 class ChatOrchestrator:
@@ -24,10 +25,19 @@ class ChatOrchestrator:
             text = text[:4000].rsplit(" ", 1)[0].rstrip() + "..."
         return text
 
-    def handle(self, session_token: str, message: str) -> tuple[str, Intent, dict]:
+    def handle(
+        self,
+        session_token: str,
+        message: str,
+        *,
+        history: list[dict[str, str]] | None = None,
+        lead_state: LeadState | None = None,
+        lead_data: dict | None = None,
+    ) -> tuple[str, Intent, dict]:
         settings = get_settings()
         intent = detect_intent(message)
-        history = self._history[session_token][-settings.conversation_history_messages:]
+        if history is None:
+            history = self._history[session_token][-settings.conversation_history_messages:]
         history = [
             {
                 "role": turn["role"],
@@ -36,9 +46,15 @@ class ChatOrchestrator:
             for turn in history
         ]
 
-        lead_state = self._lead_states[session_token]
-        if intent == Intent.PRICING_QUOTE:
+        lead_state = lead_state or self._lead_states[session_token]
+        lead_data = extract_lead_fields(message, lead_data)
+        if intent in {Intent.PRICING_QUOTE, Intent.HIGH_BUYING_INTENT}:
             lead_state.state = "collecting"
+        for field_name in ("full_name", "email", "contact_number"):
+            if lead_data.get(field_name):
+                lead_state.collected_fields.add(field_name)
+        if lead_state.collected_fields.issuperset({"full_name", "email", "contact_number"}):
+            lead_state.state = "ready"
         lead_state_data = lead_state.as_dict()
 
         retrieval = retrieve(message, history=history)
@@ -66,6 +82,16 @@ class ChatOrchestrator:
                 timeout=settings.llm_timeout_seconds,
             )
             reply = self._format_answer(text)
+
+        if lead_state.state == "collecting":
+            missing = lead_state.as_dict()["missing_fields"]
+            if missing:
+                prompt = {
+                    "full_name": "Please share your full name.",
+                    "email": "What email address should the team use to follow up?",
+                    "contact_number": "What contact number can the team reach you on?",
+                }[missing[0]]
+                reply = reply.rstrip() + " " + prompt
 
         self._history[session_token].append({"role": "user", "content": message})
         self._history[session_token].append({"role": "assistant", "content": reply})

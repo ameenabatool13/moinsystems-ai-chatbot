@@ -32,6 +32,8 @@ class ChatSession(Base):
     last_activity_at: Mapped[datetime] = now_col()
     source_page: Mapped[str | None] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(32), default="active", server_default="active")
+    lead_state: Mapped[dict | None] = mapped_column(JSONB)
+    lead_data: Mapped[dict | None] = mapped_column(JSONB)
 
 
 class ChatMessage(Base):
@@ -57,9 +59,9 @@ class LeadSubmission(Base):
     session_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("chat_session.id", ondelete="CASCADE"), index=True
     )
-    full_name: Mapped[str] = mapped_column(String(200))
-    email: Mapped[str] = mapped_column(String(320))
-    contact_number: Mapped[str] = mapped_column(String(50))
+    full_name: Mapped[str | None] = mapped_column(String(200))
+    email: Mapped[str | None] = mapped_column(String(320))
+    contact_number: Mapped[str | None] = mapped_column(String(50))
     company_name: Mapped[str | None] = mapped_column(String(200))
     project_summary: Mapped[str | None] = mapped_column(Text)
     service_interest: Mapped[list[str] | None] = mapped_column(ARRAY(String))

@@ -96,6 +96,15 @@ body containing `session_token` and `message`:
 Set `LLM_PROVIDER=fake` for offline tests. `openai` and `anthropic` require the
 corresponding API key and are switchable without code changes.
 
+Day 5 session and lead endpoints:
+
+- `POST /api/v1/sessions` creates a server-generated session token.
+- `POST /api/v1/chat/messages` requires an active, non-expired session token.
+- `POST /api/v1/lead-capture` updates session-scoped lead fields and returns missing required fields.
+
+`SESSION_TTL_HOURS` controls session expiry. Lead details are stored only for
+follow-up email delivery and are never submitted to a CRM.
+
 The health endpoint returns `200` when the database is reachable and `503` when it is not. It never exposes connection details.
 
 ## Run the tests

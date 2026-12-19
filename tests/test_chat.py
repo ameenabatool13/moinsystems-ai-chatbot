@@ -125,7 +125,35 @@ def test_internal_metadata_is_not_in_response(monkeypatch):
 
 def test_chat_endpoint_validation_and_response(monkeypatch):
     import app.api.v1.chat as chat_module
+    import app.api.v1.chat as chat_module
 
+    class FakeDB:
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+        def scalar(self, *args, **kwargs):
+            return None
+        def scalars(self, *args, **kwargs):
+            class Result:
+                def all(self):
+                    return []
+            return Result()
+        def add(self, *args, **kwargs):
+            pass
+        def commit(self):
+            pass
+
+    class FakeSession:
+        id = "fake-id"
+        source_page = None
+        lead_state = None
+        lead_data = {}
+        last_activity_at = None
+        status = "active"
+
+    monkeypatch.setattr(chat_module, "Session", lambda *a, **k: FakeDB())
+    monkeypatch.setattr(chat_module, "load_active_session", lambda db, token: FakeSession())
     monkeypatch.setattr(chat_module, "get_orchestrator", lambda: ChatOrchestrator(RecordingProvider()))
     client = TestClient(app)
     response = client.post(

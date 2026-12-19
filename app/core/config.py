@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     conversation_history_messages: int = 6
     conversation_message_max_chars: int = 2000
     chat_message_max_chars: int = 2000
+    session_ttl_hours: int = 24
     embedding_model: str = "text-embedding-3-small"
     embedding_dim: int = 1536
     embedding_provider: Literal["openai", "fake"] = "openai"

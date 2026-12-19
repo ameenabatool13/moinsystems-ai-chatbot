@@ -13,3 +13,18 @@ class LeadState:
             "missing_fields": missing,
             "state": self.state,
         }
+
+    @classmethod
+    def from_dict(cls, value: dict | None) -> "LeadState":
+        value = value or {}
+        return cls(
+            state=value.get("state", "idle"),
+            collected_fields=set(value.get("collected_fields", [])),
+        )
+
+    def to_dict(self) -> dict:
+        return {
+            "state": self.state,
+            "collected_fields": sorted(self.collected_fields),
+            **self.as_dict(),
+        }
