@@ -88,6 +88,35 @@ class ChatOrchestrator:
             )
         )
         data_only_reply = captured_expected_field and not is_question
+        message_words = message.strip().split()
+        normalized_message = " ".join(message_words).casefold()
+        invalid_attempt = bool(
+            expected_field
+            and not captured_expected_field
+            and not is_question
+            and (
+                (
+                    expected_field == "email"
+                    and (
+                        "@" in message
+                        or len(message_words) == 1
+                        or normalized_message == "not an email"
+                    )
+                )
+                or (
+                    expected_field == "contact_number"
+                    and (
+                        len(re.findall(r"\d", message)) >= 3
+                        or len(message_words) == 1
+                    )
+                )
+                or (
+                    expected_field == "full_name"
+                    and 1 <= len(message_words) <= 4
+                    and not re.search(r"\d", message)
+                )
+            )
+        )
         for field_name in ("full_name", "email", "contact_number"):
             if lead_data.get(field_name):
                 lead_state.collected_fields.add(field_name)
@@ -104,8 +133,19 @@ class ChatOrchestrator:
             "email": "What email address should the team use to follow up?",
             "contact_number": "What contact number can the team reach you on?",
         }
+        invalid_attempt_replies = {
+            "email": "That email doesn't look valid. Could you share the address the team should use to follow up?",
+            "contact_number": "That number doesn't look valid. Could you share a contact number, including the country code if outside Pakistan?",
+            "full_name": "Could you share your full name so the team knows who to contact?",
+        }
         missing_fields = lead_state.as_dict()["missing_fields"]
-        if data_only_reply:
+        if invalid_attempt:
+            final_intent = intent
+            reply = invalid_attempt_replies[expected_field]
+            if telemetry is not None:
+                telemetry["retrieval_count"] = 0
+                telemetry["tool_outcome"] = "lead_invalid"
+        elif data_only_reply:
             final_intent = intent
             acknowledgement = (
                 f"Thanks, {lead_data['full_name'].split()[0]}."

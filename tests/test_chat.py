@@ -181,6 +181,92 @@ def test_fallback_while_collecting_asks_only_for_next_missing_field(monkeypatch)
     assert provider.calls == 0
 
 
+@pytest.mark.parametrize(
+    ("expected_field", "message", "lead_data", "collected_fields", "expected_reply"),
+    [
+        (
+            "email",
+            "test@test.com",
+            {"full_name": "Sara Khan"},
+            {"full_name"},
+            "That email doesn't look valid. Could you share the address the team should use to follow up?",
+        ),
+        (
+            "email",
+            "not an email",
+            {"full_name": "Sara Khan"},
+            {"full_name"},
+            "That email doesn't look valid. Could you share the address the team should use to follow up?",
+        ),
+        (
+            "email",
+            "notanemail",
+            {"full_name": "Sara Khan"},
+            {"full_name"},
+            "That email doesn't look valid. Could you share the address the team should use to follow up?",
+        ),
+        (
+            "contact_number",
+            "abc",
+            {"full_name": "Sara Khan", "email": "sara@example.com"},
+            {"full_name", "email"},
+            "That number doesn't look valid. Could you share a contact number, including the country code if outside Pakistan?",
+        ),
+        (
+            "contact_number",
+            "12",
+            {"full_name": "Sara Khan", "email": "sara@example.com"},
+            {"full_name", "email"},
+            "That number doesn't look valid. Could you share a contact number, including the country code if outside Pakistan?",
+        ),
+        (
+            "full_name",
+            "interested in a chatbot",
+            {},
+            set(),
+            "Could you share your full name so the team knows who to contact?",
+        ),
+    ],
+)
+def test_invalid_lead_attempt_reasks_without_retrieval_or_model(
+    monkeypatch,
+    expected_field,
+    message,
+    lead_data,
+    collected_fields,
+    expected_reply,
+):
+    provider = RecordingProvider()
+    retrieval_calls = []
+    monkeypatch.setattr(
+        orchestrator_module,
+        "retrieve",
+        lambda *args, **kwargs: (
+            retrieval_calls.append(args[0])
+            or RetrievalResult(args[0], [], [])
+        ),
+    )
+    telemetry = {}
+    reply, intent, state = ChatOrchestrator(provider).handle(
+        "session-invalid-lead-attempt-123456",
+        message,
+        lead_state=LeadState(
+            state="collecting",
+            collected_fields=collected_fields,
+        ),
+        lead_data=lead_data,
+        expected_field=expected_field,
+        telemetry=telemetry,
+    )
+
+    assert reply == expected_reply
+    assert intent == detect_intent(message)
+    assert state["state"] == "collecting"
+    assert telemetry == {"retrieval_count": 0, "tool_outcome": "lead_invalid"}
+    assert retrieval_calls == []
+    assert provider.calls == 0
+
+
 def test_fallback_does_not_append_second_lead_prompt(monkeypatch):
     provider = RecordingProvider()
     monkeypatch.setattr(orchestrator_module, "retrieve", lambda *a, **k: RetrievalResult("capital", [], []))
@@ -556,11 +642,24 @@ def test_collecting_lead_details_bypass_retrieval_and_return_next_prompt(monkeyp
         json={"session_token": token, "message": "test@test.com"},
     )
     assert invalid_email.status_code == 200
-    assert invalid_email.json()["reply"].endswith(
-        "What email address should the team use to follow up?"
+    assert invalid_email.json()["reply"] == (
+        "That email doesn't look valid. Could you share the address the team should use to follow up?"
     )
+    assert "I don't have confirmed information" not in invalid_email.json()["reply"]
     assert session.lead_data == {"full_name": "Sara Khan"}
-    assert len(retrieval_calls) == 2
+    assert len(retrieval_calls) == 1
+
+    for invalid_email_text in ("not an email", "notanemail"):
+        invalid_email = client.post(
+            "/api/v1/chat/messages",
+            json={"session_token": token, "message": invalid_email_text},
+        )
+        assert invalid_email.status_code == 200
+        assert invalid_email.json()["reply"] == (
+            "That email doesn't look valid. Could you share the address the team should use to follow up?"
+        )
+        assert session.lead_data == {"full_name": "Sara Khan"}
+        assert len(retrieval_calls) == 1
 
     email = client.post(
         "/api/v1/chat/messages",
@@ -569,7 +668,7 @@ def test_collecting_lead_details_bypass_retrieval_and_return_next_prompt(monkeyp
     assert email.status_code == 200
     assert email.json()["reply"] == "Thanks. What contact number can the team reach you on?"
     assert "I don't have confirmed information" not in email.json()["reply"]
-    assert len(retrieval_calls) == 2
+    assert len(retrieval_calls) == 1
 
     question = client.post(
         "/api/v1/chat/messages",
@@ -580,7 +679,24 @@ def test_collecting_lead_details_bypass_retrieval_and_return_next_prompt(monkeyp
     assert question_reply.endswith("What contact number can the team reach you on?")
     assert "full name" not in question_reply
     assert "email address" not in question_reply
-    assert len(retrieval_calls) == 3
+    assert len(retrieval_calls) == 2
+
+    phone_reply = None
+    for invalid_phone in ("abc", "12"):
+        invalid_phone_response = client.post(
+            "/api/v1/chat/messages",
+            json={"session_token": token, "message": invalid_phone},
+        )
+        assert invalid_phone_response.status_code == 200
+        phone_reply = invalid_phone_response.json()["reply"]
+        assert phone_reply == (
+            "That number doesn't look valid. Could you share a contact number, including the country code if outside Pakistan?"
+        )
+        assert session.lead_data == {
+            "full_name": "Sara Khan",
+            "email": "sara@example.com",
+        }
+        assert len(retrieval_calls) == 2
 
     phone = client.post(
         "/api/v1/chat/messages",
@@ -593,7 +709,7 @@ def test_collecting_lead_details_bypass_retrieval_and_return_next_prompt(monkeyp
     assert "I don't have confirmed information" not in phone_reply
     assert "name, email, and contact number" not in phone_reply
     assert llm_provider.calls == 0
-    assert len(retrieval_calls) == 3
+    assert len(retrieval_calls) == 2
     assert email_provider.sent_count == 1
     assert len(db.notifications) == 1
     assert db.notifications[0].status == "sent"
