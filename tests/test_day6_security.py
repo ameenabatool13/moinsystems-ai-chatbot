@@ -262,6 +262,42 @@ def test_malformed_content_length_returns_400_with_cors(monkeypatch):
     assert response.headers["access-control-allow-origin"] == "https://approved.example"
 
 
+def test_long_message_validation_response_is_small_sanitized_and_has_cors(monkeypatch):
+    client = TestClient(
+        _limited_app(monkeypatch, max_request_body_bytes=10000),
+        raise_server_exceptions=False,
+    )
+    message = "x" * 5000
+    response = client.post(
+        "/api/v1/chat/messages",
+        json={"session_token": "long-message-session-token", "message": message},
+        headers={"Origin": "https://approved.example"},
+    )
+    assert response.status_code == 422
+    assert len(response.content) < 1024
+    assert message.encode() not in response.content
+    assert response.headers["access-control-allow-origin"] == "https://approved.example"
+    errors = response.json()["detail"]
+    assert errors
+    assert all(set(error) == {"loc", "msg"} for error in errors)
+    assert all(isinstance(error["loc"], list) and isinstance(error["msg"], str) for error in errors)
+
+
+def test_empty_message_validation_response_is_422(monkeypatch):
+    client = TestClient(
+        _limited_app(monkeypatch, max_request_body_bytes=10000),
+        raise_server_exceptions=False,
+    )
+    response = client.post(
+        "/api/v1/chat/messages",
+        json={"session_token": "empty-message-session-token", "message": ""},
+        headers={"Origin": "https://approved.example"},
+    )
+    assert response.status_code == 422
+    assert response.headers["access-control-allow-origin"] == "https://approved.example"
+    assert all(set(error) == {"loc", "msg"} for error in response.json()["detail"])
+
+
 def test_streamed_body_is_limited(monkeypatch):
     client = TestClient(
         _limited_app(monkeypatch, max_request_body_bytes=5),

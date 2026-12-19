@@ -1,10 +1,6 @@
 UNKNOWN_FALLBACK = (
     "I don't have confirmed information on that. I'll pass your question to the team "
-    "and have them follow up by email. Would you like to share your name, email, "
-    "and contact number?"
-)
-UNKNOWN_FALLBACK_SUBMITTED = (
-    "I don't have confirmed information on that. Your details are already with our team."
+    "and have them follow up by email."
 )
 
 SYSTEM_RULES = """You are the MoinSystems AI assistant.

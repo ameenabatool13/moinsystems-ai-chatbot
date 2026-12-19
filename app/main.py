@@ -6,6 +6,7 @@ import time
 from collections import defaultdict, deque
 
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -151,6 +152,18 @@ def create_app():
         version="0.1.0",
         docs_url=None if settings.app_env == "production" else "/docs",
     )
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_exception_handler(request: Request, exc: RequestValidationError):
+        detail = [
+            {
+                "loc": list(error.get("loc", [])),
+                "msg": str(error.get("msg", "Invalid request.")),
+            }
+            for error in exc.errors()
+        ]
+        return JSONResponse(status_code=422, content={"detail": detail})
+
     app.add_middleware(RateLimitMiddleware)
     app.add_middleware(JsonRequestLogMiddleware)
     app.add_middleware(BodyLimitMiddleware)

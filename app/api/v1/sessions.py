@@ -1,4 +1,5 @@
 import secrets
+import logging
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, HTTPException
@@ -11,6 +12,7 @@ from app.db.session import get_engine
 from app.schemas.lead import SessionCreateRequest, SessionCreateResponse
 
 router = APIRouter(tags=["sessions"])
+logger = logging.getLogger(__name__)
 
 
 class InvalidSessionError(Exception):
@@ -47,6 +49,7 @@ def create_session(payload: SessionCreateRequest):
             )
             db.add(session)
             db.commit()
-    except Exception:
+    except Exception as exc:
+        logger.error("session creation failed exception_type=%s", type(exc).__name__)
         raise HTTPException(status_code=503, detail="Session service is temporarily unavailable.")
     return SessionCreateResponse(session_token=token, expires_in_hours=settings.session_ttl_hours)

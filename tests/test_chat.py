@@ -143,7 +143,40 @@ def test_unknown_question_uses_fallback_and_skips_provider(monkeypatch):
     monkeypatch.setattr(orchestrator_module, "retrieve", lambda *a, **k: RetrievalResult("capital", [], []))
     bot = ChatOrchestrator(provider)
     reply, intent, _ = bot.handle("session-unknown-123456", "What is the capital of Australia?")
-    assert reply == prompts.UNKNOWN_FALLBACK
+    assert reply == (
+        prompts.UNKNOWN_FALLBACK
+        + " Would you like to share your name, your email, and your contact number?"
+    )
+    assert intent == Intent.FALLBACK
+    assert provider.calls == 0
+
+
+def test_fallback_while_collecting_asks_only_for_next_missing_field(monkeypatch):
+    provider = RecordingProvider()
+    monkeypatch.setattr(
+        orchestrator_module,
+        "retrieve",
+        lambda *args, **kwargs: RetrievalResult("unknown", [], []),
+    )
+    bot = ChatOrchestrator(provider)
+    reply, intent, _ = bot.handle(
+        "session-collecting-fallback-123456",
+        "Please explain this unknown topic.",
+        lead_state=LeadState(
+            state="collecting",
+            collected_fields={"full_name", "email"},
+        ),
+        lead_data={
+            "full_name": "Sara Khan",
+            "email": "sara@example.com",
+        },
+    )
+    assert reply == (
+        prompts.UNKNOWN_FALLBACK
+        + " What contact number can the team reach you on?"
+    )
+    assert "full name" not in reply
+    assert "email address" not in reply
     assert intent == Intent.FALLBACK
     assert provider.calls == 0
 
@@ -157,7 +190,10 @@ def test_fallback_does_not_append_second_lead_prompt(monkeypatch):
         "How much does it cost?",
         lead_state=LeadState(state="collecting"),
     )
-    assert reply == prompts.UNKNOWN_FALLBACK
+    assert reply == (
+        prompts.UNKNOWN_FALLBACK
+        + " Please share your full name."
+    )
     assert reply.count("full name") <= 1
 
 
@@ -237,7 +273,7 @@ def test_submitted_lead_fallback_does_not_request_details_again(monkeypatch):
         },
     )
     assert state_data["state"] == "submitted"
-    assert "share your name" not in reply.lower()
+    assert reply == prompts.UNKNOWN_FALLBACK
     assert "contact number" not in reply.lower()
     assert provider.calls == 0
 
@@ -431,6 +467,136 @@ def _mock_lead_chat(monkeypatch, provider):
         lambda: type("Settings", (), {"lead_email_to": "info@moinsystemsai.com"})(),
     )
     return db, session
+
+
+def _mock_no_context_chat(monkeypatch, llm_provider, email_provider):
+    from types import SimpleNamespace
+
+    import app.api.v1.chat as chat_module
+    import app.main as main_module
+
+    session = _lead_flow_session()
+    session.lead_state = {"state": "idle", "collected_fields": []}
+    session.lead_data = {}
+    db = LeadFlowDB(session)
+    retrieval_calls = []
+
+    def no_context_retrieval(*args, **kwargs):
+        retrieval_calls.append(args[0])
+        return RetrievalResult(query=args[0], chunks=[], candidates=[])
+
+    monkeypatch.setattr(chat_module, "Session", lambda *args, **kwargs: db)
+    monkeypatch.setattr(
+        chat_module,
+        "load_active_session",
+        lambda db, token, **kwargs: session,
+    )
+    monkeypatch.setattr(
+        chat_module,
+        "get_orchestrator",
+        lambda: ChatOrchestrator(llm_provider),
+    )
+    monkeypatch.setattr(orchestrator_module, "retrieve", no_context_retrieval)
+    monkeypatch.setattr(
+        "app.leads.service.get_email_provider",
+        lambda: email_provider,
+    )
+    monkeypatch.setattr(
+        "app.leads.service.get_settings",
+        lambda: type("Settings", (), {"lead_email_to": "info@moinsystemsai.com"})(),
+    )
+    monkeypatch.setattr(
+        main_module,
+        "get_settings",
+        lambda: SimpleNamespace(
+            app_env="local",
+            allowed_origins=[],
+            max_request_body_bytes=1_048_576,
+            rate_limit_chat="1000/minute",
+            rate_limit_lead="1000/minute",
+            rate_limit_ip="1000/minute",
+            trusted_proxy=False,
+        ),
+    )
+    return db, session, retrieval_calls, TestClient(main_module.create_app())
+
+
+def test_collecting_lead_details_bypass_retrieval_and_return_next_prompt(monkeypatch):
+    from app.email.service import FakeEmailProvider
+
+    llm_provider = RecordingProvider()
+    email_provider = FakeEmailProvider()
+    db, session, retrieval_calls, client = _mock_no_context_chat(
+        monkeypatch,
+        llm_provider,
+        email_provider,
+    )
+    token = "chat-lead-data-sequence-12345"
+
+    pricing = client.post(
+        "/api/v1/chat/messages",
+        json={"session_token": token, "message": "How much does a chatbot cost?"},
+    )
+    assert pricing.status_code == 200
+    assert pricing.json()["lead_state"]["state"] == "collecting"
+    assert "Please share your full name." in pricing.json()["reply"]
+    assert len(retrieval_calls) == 1
+
+    name = client.post(
+        "/api/v1/chat/messages",
+        json={"session_token": token, "message": "Sara Khan"},
+    )
+    assert name.status_code == 200
+    assert name.json()["reply"] == "Thanks, Sara. What email address should the team use to follow up?"
+    assert "I don't have confirmed information" not in name.json()["reply"]
+    assert len(retrieval_calls) == 1
+
+    invalid_email = client.post(
+        "/api/v1/chat/messages",
+        json={"session_token": token, "message": "test@test.com"},
+    )
+    assert invalid_email.status_code == 200
+    assert invalid_email.json()["reply"].endswith(
+        "What email address should the team use to follow up?"
+    )
+    assert session.lead_data == {"full_name": "Sara Khan"}
+    assert len(retrieval_calls) == 2
+
+    email = client.post(
+        "/api/v1/chat/messages",
+        json={"session_token": token, "message": "sara@example.com"},
+    )
+    assert email.status_code == 200
+    assert email.json()["reply"] == "Thanks. What contact number can the team reach you on?"
+    assert "I don't have confirmed information" not in email.json()["reply"]
+    assert len(retrieval_calls) == 2
+
+    question = client.post(
+        "/api/v1/chat/messages",
+        json={"session_token": token, "message": "What technologies do you use?"},
+    )
+    assert question.status_code == 200
+    question_reply = question.json()["reply"]
+    assert question_reply.endswith("What contact number can the team reach you on?")
+    assert "full name" not in question_reply
+    assert "email address" not in question_reply
+    assert len(retrieval_calls) == 3
+
+    phone = client.post(
+        "/api/v1/chat/messages",
+        json={"session_token": token, "message": "03001234567"},
+    )
+    assert phone.status_code == 200
+    phone_reply = phone.json()["reply"]
+    confirmation = "Your details have been sent to our team. They will follow up with you soon."
+    assert phone_reply.count(confirmation) == 1
+    assert "I don't have confirmed information" not in phone_reply
+    assert "name, email, and contact number" not in phone_reply
+    assert llm_provider.calls == 0
+    assert len(retrieval_calls) == 3
+    assert email_provider.sent_count == 1
+    assert len(db.notifications) == 1
+    assert db.notifications[0].status == "sent"
 
 
 def test_ready_chat_lead_sends_and_persists_notification(monkeypatch):

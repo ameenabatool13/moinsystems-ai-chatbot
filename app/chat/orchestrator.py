@@ -8,7 +8,6 @@ from app.llm.base import LLMProvider
 from app.rag.context import build_context
 from app.rag.prompts import (
     UNKNOWN_FALLBACK,
-    UNKNOWN_FALLBACK_SUBMITTED,
     build_prompt_layers,
 )
 from app.rag.retriever import retrieve
@@ -69,11 +68,26 @@ class ChatOrchestrator:
                 ),
                 None,
             )
+        previously_collected_expected_field = (
+            (lead_data or {}).get(expected_field) if expected_field else None
+        )
         lead_data = extract_lead_fields(
             message,
             lead_data,
             expected_field=expected_field,
         )
+        captured_expected_field = bool(
+            expected_field
+            and not previously_collected_expected_field
+            and lead_data.get(expected_field)
+        )
+        is_question = "?" in message or bool(
+            re.match(
+                r"(?i)^(?:how|what|do|can|does|why|when|where|who|is|are)\b",
+                message.strip(),
+            )
+        )
+        data_only_reply = captured_expected_field and not is_question
         for field_name in ("full_name", "email", "contact_number"):
             if lead_data.get(field_name):
                 lead_state.collected_fields.add(field_name)
@@ -85,57 +99,82 @@ class ChatOrchestrator:
             lead_state.state = "ready"
         lead_state_data = lead_state.as_dict()
 
-        retrieval = retrieve(message, history=history)
-        if telemetry is not None:
-            telemetry["retrieval_count"] = len(retrieval.chunks)
-        if retrieval.no_context:
-            final_intent = Intent.FALLBACK
-            reply = (
-                UNKNOWN_FALLBACK_SUBMITTED
-                if lead_state.state == "submitted"
-                else UNKNOWN_FALLBACK
-            )
-            if telemetry is not None:
-                telemetry["tool_outcome"] = "fallback"
-        else:
+        field_prompts = {
+            "full_name": "Please share your full name.",
+            "email": "What email address should the team use to follow up?",
+            "contact_number": "What contact number can the team reach you on?",
+        }
+        missing_fields = lead_state.as_dict()["missing_fields"]
+        if data_only_reply:
             final_intent = intent
-            context = build_context(retrieval.chunks)
-            if intent == Intent.PRICING_QUOTE:
-                context_text = context.text + "\n\nPricing guidance: Pricing depends on project scope. Do not name a price."
-            else:
-                context_text = context.text
-            messages = build_prompt_layers(
-                knowledge=context_text,
-                conversation=history,
-                intent=intent.value,
-                lead_state=lead_state_data,
-                user_message=message,
+            acknowledgement = (
+                f"Thanks, {lead_data['full_name'].split()[0]}."
+                if expected_field == "full_name"
+                else "Thanks."
             )
-            try:
-                text, _ = self.provider.generate(
-                    messages,
-                    max_tokens=settings.llm_max_tokens,
-                    temperature=settings.llm_temperature,
-                    timeout=settings.llm_timeout_seconds,
-                )
-            except Exception:
-                if telemetry is not None:
-                    telemetry["tool_outcome"] = "failed"
-                raise
+            reply = acknowledgement
+            if missing_fields:
+                reply += " " + field_prompts[missing_fields[0]]
             if telemetry is not None:
-                telemetry["tool_outcome"] = "success"
-            reply = self._format_answer(
-                text, (chunk.record_id for chunk in retrieval.chunks)
-            )
+                telemetry["retrieval_count"] = 0
+                telemetry["tool_outcome"] = "lead_data"
+        else:
+            retrieval = retrieve(message, history=history)
+            if telemetry is not None:
+                telemetry["retrieval_count"] = len(retrieval.chunks)
+            if retrieval.no_context:
+                final_intent = Intent.FALLBACK
+                reply = UNKNOWN_FALLBACK
+                if lead_state.state == "idle" and missing_fields:
+                    field_labels = {
+                        "full_name": "your name",
+                        "email": "your email",
+                        "contact_number": "your contact number",
+                    }
+                    labels = [field_labels[field] for field in missing_fields]
+                    if len(labels) == 1:
+                        requested_fields = labels[0]
+                    else:
+                        requested_fields = ", ".join(labels[:-1]) + f", and {labels[-1]}"
+                    reply += f" Would you like to share {requested_fields}?"
+                elif lead_state.state == "collecting" and missing_fields:
+                    reply += " " + field_prompts[missing_fields[0]]
+                if telemetry is not None:
+                    telemetry["tool_outcome"] = "fallback"
+            else:
+                final_intent = intent
+                context = build_context(retrieval.chunks)
+                if intent == Intent.PRICING_QUOTE:
+                    context_text = context.text + "\n\nPricing guidance: Pricing depends on project scope. Do not name a price."
+                else:
+                    context_text = context.text
+                messages = build_prompt_layers(
+                    knowledge=context_text,
+                    conversation=history,
+                    intent=intent.value,
+                    lead_state=lead_state_data,
+                    user_message=message,
+                )
+                try:
+                    text, _ = self.provider.generate(
+                        messages,
+                        max_tokens=settings.llm_max_tokens,
+                        temperature=settings.llm_temperature,
+                        timeout=settings.llm_timeout_seconds,
+                    )
+                except Exception:
+                    if telemetry is not None:
+                        telemetry["tool_outcome"] = "failed"
+                    raise
+                if telemetry is not None:
+                    telemetry["tool_outcome"] = "success"
+                reply = self._format_answer(
+                    text, (chunk.record_id for chunk in retrieval.chunks)
+                )
 
-        if lead_state.state == "collecting" and not retrieval.no_context:
-            missing = lead_state.as_dict()["missing_fields"]
-            if missing:
-                prompt = {
-                    "full_name": "Please share your full name.",
-                    "email": "What email address should the team use to follow up?",
-                    "contact_number": "What contact number can the team reach you on?",
-                }[missing[0]]
-                reply = reply.rstrip() + " " + prompt
+            if lead_state.state == "collecting" and not retrieval.no_context:
+                missing = lead_state.as_dict()["missing_fields"]
+                if missing:
+                    reply = reply.rstrip() + " " + field_prompts[missing[0]]
 
         return reply, final_intent, lead_state_data
