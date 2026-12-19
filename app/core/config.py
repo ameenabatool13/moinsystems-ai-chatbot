@@ -1,7 +1,7 @@
 from functools import lru_cache
 from typing import Annotated, Literal
 
-from pydantic import field_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
@@ -11,6 +11,7 @@ class Settings(BaseSettings):
     # App
     app_env: Literal["local", "staging", "production"] = "local"
     app_secret: str = "change-me"
+    internal_token: str = ""
     allowed_origins: Annotated[list[str], NoDecode] = []
     log_level: str = "INFO"
 
@@ -19,7 +20,9 @@ class Settings(BaseSettings):
 
     # LLM / embeddings
     openai_api_key: str = ""
+    openai_model: str = "gpt-4o-mini"
     anthropic_api_key: str = ""
+    anthropic_model: str = "claude-3-5-haiku-latest"
     llm_provider: Literal["openai", "anthropic", "fake"] = "openai"
     llm_timeout_seconds: float = 30.0
     llm_max_retries: int = 2
@@ -48,6 +51,7 @@ class Settings(BaseSettings):
     rate_limit_chat: str = "10/minute"
     rate_limit_lead: str = "5/minute"
     rate_limit_ip: str = "60/minute"
+    trusted_proxy: bool = False
     max_request_body_bytes: int = 1_048_576
     admin_token: str = ""
 
@@ -65,6 +69,15 @@ class Settings(BaseSettings):
             if v.startswith(prefix):
                 return "postgresql+psycopg://" + v[len(prefix):]
         return v
+
+    @model_validator(mode="after")
+    def validate_production_secrets(self):
+        if self.app_env in {"staging", "production"}:
+            if self.app_secret == "change-me" or len(self.app_secret) < 32:
+                raise ValueError("APP_SECRET must be at least 32 characters outside local environments.")
+            if not self.admin_token.strip():
+                raise ValueError("ADMIN_TOKEN must be configured outside local environments.")
+        return self
 
 
 @lru_cache

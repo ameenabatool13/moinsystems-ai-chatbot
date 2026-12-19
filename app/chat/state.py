@@ -9,7 +9,7 @@ class LeadState:
     def as_dict(self) -> dict:
         missing = [name for name in ("full_name", "email", "contact_number") if name not in self.collected_fields]
         return {
-            "active": self.state in {"collecting", "ready"},
+            "active": self.state in {"collecting", "ready", "failed_retryable"},
             "missing_fields": missing,
             "state": self.state,
         }

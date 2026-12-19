@@ -20,3 +20,4 @@ class LeadCaptureResponse(BaseModel):
     session_token: str
     lead_state: dict
     missing_required_fields: list[str]
+    message: str | None = None

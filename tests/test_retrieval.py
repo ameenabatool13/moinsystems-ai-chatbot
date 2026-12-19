@@ -1,8 +1,10 @@
 from pathlib import Path
 
 import pytest
+from sqlalchemy import text
 
 from app.core.config import get_settings
+from app.db.session import get_engine
 from app.rag.context import build_context
 from app.rag.loader import load_jsonl
 from app.rag.normalize import normalize
@@ -13,6 +15,18 @@ HISTORY = [
     {"role": "user", "content": "Do you build AI chatbots?"},
     {"role": "assistant", "content": "Yes, we build chatbots for websites."},
 ]
+
+
+@pytest.fixture
+def retrieval_data_available():
+    dataset_path = Path("data/rag_dataset_v2.jsonl")
+    if not dataset_path.is_file():
+        pytest.skip("RAG retrieval requires data/rag_dataset_v2.jsonl.")
+    try:
+        with get_engine().connect() as connection:
+            connection.execute(text("SELECT 1"))
+    except Exception:
+        pytest.skip("RAG retrieval requires an available database.")
 
 
 # ---- Query building (no database) ----
@@ -95,7 +109,7 @@ def test_empty_query_gives_no_context():
     assert result.candidates == []
 
 
-def test_record_text_finds_itself():
+def test_record_text_finds_itself(retrieval_data_available):
     records, _ = load_jsonl(Path("data/rag_dataset_v2.jsonl"))
     records = [normalize(r) for r in records]
     record = next(r for r in records if prepare_query(r.text) == r.text)
@@ -104,17 +118,17 @@ def test_record_text_finds_itself():
     assert result.candidates[0].score > 0.99
 
 
-def test_top_k_is_respected():
+def test_top_k_is_respected(retrieval_data_available):
     assert len(retrieve("What services do you offer?", top_k=3, min_score=0.0).candidates) == 3
 
 
-def test_impossible_threshold_returns_no_context():
+def test_impossible_threshold_returns_no_context(retrieval_data_available):
     result = retrieve("What services do you offer?", min_score=1.01)
     assert result.no_context
     assert result.candidates  # search still found something, the threshold removed it
 
 
-def test_category_filter_only_returns_that_category():
+def test_category_filter_only_returns_that_category(retrieval_data_available):
     result = retrieve("pricing", category="faq", top_k=5, min_score=0.0)
     assert all(c.category == "faq" for c in result.candidates)
 

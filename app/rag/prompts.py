@@ -3,6 +3,9 @@ UNKNOWN_FALLBACK = (
     "and have them follow up by email. Would you like to share your name, email, "
     "and contact number?"
 )
+UNKNOWN_FALLBACK_SUBMITTED = (
+    "I don't have confirmed information on that. Your details are already with our team."
+)
 
 SYSTEM_RULES = """You are the MoinSystems AI assistant.
 Use only the supplied Knowledge Context to answer company facts. Be concise and direct.

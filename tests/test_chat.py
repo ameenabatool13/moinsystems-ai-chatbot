@@ -1,15 +1,14 @@
-from unittest.mock import Mock
-
 import pytest
 from fastapi.testclient import TestClient
 
+import app.chat.orchestrator as orchestrator_module
 from app.chat.intent import Intent, detect_intent
 from app.chat.orchestrator import ChatOrchestrator
+from app.chat.state import LeadState
 from app.llm.base import FakeLLMProvider
 from app.main import app
-from app.rag.retriever import RetrievedChunk, RetrievalResult
 from app.rag import prompts
-import app.chat.orchestrator as orchestrator_module
+from app.rag.retriever import RetrievalResult, RetrievedChunk
 
 
 class RecordingProvider(FakeLLMProvider):
@@ -41,9 +40,74 @@ def fake_retrieval(monkeypatch):
         ("How much does an AI chatbot cost?", Intent.PRICING_QUOTE),
         ("I want to start a project", Intent.HIGH_BUYING_INTENT),
         ("Do you work with startups?", Intent.NORMAL_QUERY),
+        ("Do you build AI chatbots?", Intent.SERVICE_INQUIRY),
+        ("Can you build an MVP?", Intent.SERVICE_INQUIRY),
+        ("I'm ready to hear about your services", Intent.SERVICE_INQUIRY),
+        ("Can you work with us?", Intent.NORMAL_QUERY),
     ],
 )
 def test_intent_routing(message, expected):
+    assert detect_intent(message) == expected
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "I want to hire you",
+        "We want to start a project",
+        "We are ready to get started",
+        "Can I book a call?",
+        "Please contact me",
+        "I want to work with you",
+    ],
+)
+def test_buying_phrases_are_high_intent(message):
+    assert detect_intent(message) == Intent.HIGH_BUYING_INTENT
+
+
+@pytest.mark.parametrize("message", ["We are ready", "Can you build X?", "Do you build X?"])
+def test_build_and_ready_alone_are_not_high_intent(message):
+    assert detect_intent(message) != Intent.HIGH_BUYING_INTENT
+
+
+@pytest.mark.parametrize(
+    ("message", "expected"),
+    [
+        ("What does MoinSystems AI do?", Intent.NORMAL_QUERY),
+        ("Do you build custom software?", Intent.SERVICE_INQUIRY),
+        ("Can you build a SaaS product?", Intent.SERVICE_INQUIRY),
+        ("Can you build an AI agent for lead qualification?", Intent.SERVICE_INQUIRY),
+        ("Do you build AI chatbots?", Intent.SERVICE_INQUIRY),
+        ("Can you make an AI voice agent?", Intent.SERVICE_INQUIRY),
+        ("Do you work with n8n?", Intent.NORMAL_QUERY),
+        ("Can n8n connect my CRM to AI?", Intent.NORMAL_QUERY),
+        ("Can you integrate Shopify?", Intent.SERVICE_INQUIRY),
+        ("Do you develop APIs?", Intent.SERVICE_INQUIRY),
+        ("Can you build a mobile app?", Intent.SERVICE_INQUIRY),
+        ("Do you provide UI UX design?", Intent.SERVICE_INQUIRY),
+        ("Can you deploy my application?", Intent.SERVICE_INQUIRY),
+        ("Can you maintain existing software?", Intent.SERVICE_INQUIRY),
+        ("Can you modernize an old application?", Intent.SERVICE_INQUIRY),
+        ("How much does a project cost?", Intent.PRICING_QUOTE),
+        ("I need a quote for an AI chatbot.", Intent.PRICING_QUOTE),
+        ("We manually process leads. Can you automate this?", Intent.SERVICE_INQUIRY),
+        ("I want to hire MoinSystems AI.", Intent.HIGH_BUYING_INTENT),
+        ("What technologies do you use?", Intent.SERVICE_INQUIRY),
+        ("What databases can you work with?", Intent.NORMAL_QUERY),
+        ("What is your development process?", Intent.SERVICE_INQUIRY),
+        ("I have an existing application and want to add AI.", Intent.NORMAL_QUERY),
+        ("Can you build an MVP?", Intent.SERVICE_INQUIRY),
+        ("Do you develop e-commerce systems?", Intent.SERVICE_INQUIRY),
+        ("Can you build custom Shopify functionality?", Intent.SERVICE_INQUIRY),
+        ("Do you handle backend development?", Intent.SERVICE_INQUIRY),
+        ("Can you handle cloud and DevOps?", Intent.SERVICE_INQUIRY),
+        ("I want to know your project pricing. What information do you need?", Intent.PRICING_QUOTE),
+        ("I want to start a project. Can you contact me?", Intent.HIGH_BUYING_INTENT),
+        ("Send my project information to your team.", Intent.HIGH_BUYING_INTENT),
+        ("Can I see your previous projects?", Intent.NORMAL_QUERY),
+    ],
+)
+def test_rag_evaluation_intent_queries(message, expected):
     assert detect_intent(message) == expected
 
 
@@ -84,6 +148,19 @@ def test_unknown_question_uses_fallback_and_skips_provider(monkeypatch):
     assert provider.calls == 0
 
 
+def test_fallback_does_not_append_second_lead_prompt(monkeypatch):
+    provider = RecordingProvider()
+    monkeypatch.setattr(orchestrator_module, "retrieve", lambda *a, **k: RetrievalResult("capital", [], []))
+    bot = ChatOrchestrator(provider)
+    reply, _, _ = bot.handle(
+        "session-fallback-lead-123456",
+        "How much does it cost?",
+        lead_state=LeadState(state="collecting"),
+    )
+    assert reply == prompts.UNKNOWN_FALLBACK
+    assert reply.count("full name") <= 1
+
+
 def test_pricing_answer_sets_collecting_state(monkeypatch):
     provider = RecordingProvider()
     bot = ChatOrchestrator(provider)
@@ -96,9 +173,73 @@ def test_pricing_answer_sets_collecting_state(monkeypatch):
 def test_multi_turn_continuity_passes_previous_user_message(monkeypatch):
     provider = RecordingProvider()
     bot = ChatOrchestrator(provider)
-    bot.handle("session-multiturn-123456", "Do you build AI chatbots?")
-    bot.handle("session-multiturn-123456", "How much does that cost?")
+    previous_message = "Do you build AI chatbots?"
+    bot.handle("session-multiturn-123456", previous_message)
+    bot.handle(
+        "session-multiturn-123456",
+        "How much does that cost?",
+        history=[{"role": "user", "content": previous_message}],
+    )
     assert any("Do you build AI chatbots?" in m["content"] for m in provider.messages)
+
+
+def test_format_answer_preserves_numbers_and_removes_record_ids():
+    bot = ChatOrchestrator(RecordingProvider())
+    answer = bot._format_answer(
+        "Available since 2019; certified to ISO 27001. [Source 1] phase2_pricing_001",
+        ["phase2_pricing_001"],
+    )
+    assert "2019" in answer
+    assert "ISO 27001" in answer
+    assert "[Source 1]" not in answer
+    assert "phase2_pricing_001" not in answer
+
+
+def test_submitted_lead_is_not_restarted_by_pricing_question():
+    provider = RecordingProvider()
+    bot = ChatOrchestrator(provider)
+    state = LeadState(state="submitted", collected_fields={"full_name", "email", "contact_number"})
+    _, intent, state_data = bot.handle(
+        "session-submitted-123456",
+        "How much does the next phase cost?",
+        lead_state=state,
+        lead_data={
+            "full_name": "Sara Khan",
+            "email": "sara@example.com",
+            "contact_number": "+1 415 555 2671",
+        },
+    )
+    assert intent == Intent.PRICING_QUOTE
+    assert state_data["state"] == "submitted"
+    assert state_data["active"] is False
+    assert provider.calls == 1
+
+
+def test_submitted_lead_fallback_does_not_request_details_again(monkeypatch):
+    provider = RecordingProvider()
+    monkeypatch.setattr(
+        orchestrator_module,
+        "retrieve",
+        lambda *args, **kwargs: RetrievalResult("test", [], []),
+    )
+    state = LeadState(
+        state="submitted",
+        collected_fields={"full_name", "email", "contact_number"},
+    )
+    reply, _, state_data = ChatOrchestrator(provider).handle(
+        "session-submitted-fallback-123456",
+        "How much does the next phase cost?",
+        lead_state=state,
+        lead_data={
+            "full_name": "Sara Khan",
+            "email": "sara@example.com",
+            "contact_number": "+1 415 555 2671",
+        },
+    )
+    assert state_data["state"] == "submitted"
+    assert "share your name" not in reply.lower()
+    assert "contact number" not in reply.lower()
+    assert provider.calls == 0
 
 
 def test_prompt_layers_are_in_required_order(monkeypatch):
@@ -125,7 +266,6 @@ def test_internal_metadata_is_not_in_response(monkeypatch):
 
 def test_chat_endpoint_validation_and_response(monkeypatch):
     import app.api.v1.chat as chat_module
-    import app.api.v1.chat as chat_module
 
     class FakeDB:
         def __enter__(self):
@@ -141,6 +281,8 @@ def test_chat_endpoint_validation_and_response(monkeypatch):
             return Result()
         def add(self, *args, **kwargs):
             pass
+        def flush(self):
+            pass
         def commit(self):
             pass
 
@@ -153,7 +295,7 @@ def test_chat_endpoint_validation_and_response(monkeypatch):
         status = "active"
 
     monkeypatch.setattr(chat_module, "Session", lambda *a, **k: FakeDB())
-    monkeypatch.setattr(chat_module, "load_active_session", lambda db, token: FakeSession())
+    monkeypatch.setattr(chat_module, "load_active_session", lambda db, token, **kwargs: FakeSession())
     monkeypatch.setattr(chat_module, "get_orchestrator", lambda: ChatOrchestrator(RecordingProvider()))
     client = TestClient(app)
     response = client.post(
@@ -164,6 +306,275 @@ def test_chat_endpoint_validation_and_response(monkeypatch):
     body = response.json()
     assert set(body) == {"reply", "session_token", "intent", "lead_state", "request_id"}
     assert body["intent"] == "service_inquiry"
+
+
+class LeadFlowDB:
+    def __init__(self, session):
+        from uuid import uuid4
+
+        self.session = session
+        self.lead = None
+        self.notification = None
+        self.messages = []
+        self.session_id = uuid4()
+        self.session.id = self.session_id
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def scalar(self, statement):
+        query = str(statement).lower()
+        if "from lead_submission" in query:
+            return self.lead
+        if "from email_notification" in query:
+            if "status =" in query and "status !=" not in query:
+                return self.notification if self.notification and self.notification.status == "sent" else None
+            return self.notification if self.notification and self.notification.status != "sent" else None
+        return None
+
+    def scalars(self, statement):
+        class Result:
+            def __init__(self, rows):
+                self.rows = rows
+
+            def all(self):
+                return self.rows
+
+        return Result(self.messages)
+
+    def add(self, value):
+        from uuid import uuid4
+
+        from app.db.models import ChatMessage, EmailNotification, LeadSubmission
+
+        if isinstance(value, LeadSubmission):
+            self.lead = value
+            value.id = value.id or uuid4()
+        elif isinstance(value, EmailNotification):
+            self.notification = value
+            value.id = value.id or uuid4()
+        elif isinstance(value, ChatMessage):
+            self.messages.append(value)
+
+    def flush(self):
+        pass
+
+    def commit(self):
+        pass
+
+
+class ReadyLeadOrchestrator:
+    def handle(self, session_token, message, *, history, lead_state, lead_data, telemetry=None):
+        if lead_state.state != "submitted" and not lead_state.collected_fields.issuperset(
+            {"full_name", "email", "contact_number"}
+        ):
+            lead_state.state = "collecting"
+        elif lead_state.state != "submitted":
+            lead_state.state = "ready"
+        intent = Intent.PRICING_QUOTE if "price" in message.lower() else Intent.NORMAL_QUERY
+        if telemetry is not None:
+            telemetry.update(retrieval_count=2, tool_outcome="success")
+        return "Here is the answer.", intent, lead_state.to_dict()
+
+
+def _lead_flow_session():
+    class FakeSession:
+        id = None
+        source_page = None
+        lead_state = {
+            "state": "ready",
+            "collected_fields": ["full_name", "email", "contact_number"],
+        }
+        lead_data = {
+            "full_name": "Sara Khan",
+            "email": "sara@example.com",
+            "contact_number": "+1 415 555 2671",
+        }
+        last_activity_at = None
+        status = "active"
+
+    return FakeSession()
+
+
+def _mock_lead_chat(monkeypatch, provider):
+    import app.api.v1.chat as chat_module
+    import app.email.service as email_service
+
+    session = _lead_flow_session()
+    db = LeadFlowDB(session)
+    monkeypatch.setattr(chat_module, "Session", lambda *args, **kwargs: db)
+    monkeypatch.setattr(
+        chat_module,
+        "load_active_session",
+        lambda db, token, **kwargs: session,
+    )
+    monkeypatch.setattr(chat_module, "get_orchestrator", lambda: ReadyLeadOrchestrator())
+    monkeypatch.setattr(email_service, "get_email_provider", lambda: provider)
+    monkeypatch.setattr("app.leads.service.get_email_provider", lambda: provider)
+    monkeypatch.setattr(
+        "app.leads.service.get_settings",
+        lambda: type("Settings", (), {"lead_email_to": "info@moinsystemsai.com"})(),
+    )
+    return db, session
+
+
+def test_ready_chat_lead_sends_and_persists_notification(monkeypatch, caplog):
+    import json
+    import logging
+
+    from app.email.service import FakeEmailProvider
+
+    db, _ = _mock_lead_chat(monkeypatch, FakeEmailProvider())
+    caplog.set_level(logging.INFO, logger="app.request")
+    response = TestClient(app).post(
+        "/api/v1/chat/messages",
+        json={
+            "session_token": "session-valid-123456",
+            "message": "Here is my price question, sara@example.com, 03001234567",
+        },
+    )
+    assert response.status_code == 200
+    assert response.json()["lead_state"]["state"] == "submitted"
+    assert "sent to our team" in response.json()["reply"]
+    assert db.lead.email == "sara@example.com"
+    assert db.notification.status == "sent"
+    records = [
+        json.loads(record.getMessage())
+        for record in caplog.records
+        if record.name == "app.request"
+    ]
+    assert records[-1]["intent"] == "pricing_quote"
+    assert records[-1]["retrieval_count"] == 2
+    assert records[-1]["tool_outcome"] == "email_sent"
+    assert "sara@example.com" not in caplog.text
+    assert "03001234567" not in caplog.text
+    assert "Here is my price question" not in caplog.text
+
+
+def test_email_failure_keeps_lead_retryable_without_false_success(monkeypatch):
+    from app.email.service import EmailProviderError, FakeEmailProvider
+
+    class FailingProvider(FakeEmailProvider):
+        def send(self, recipient, subject, text, html):
+            raise EmailProviderError(transient=False)
+
+    db, _ = _mock_lead_chat(monkeypatch, FailingProvider())
+    response = TestClient(app).post(
+        "/api/v1/chat/messages",
+        json={"session_token": "session-valid-123456", "message": "How much is it?"},
+    )
+    assert response.status_code == 200
+    assert response.json()["lead_state"]["state"] == "failed_retryable"
+    assert "info@moinsystemsai.com" in response.json()["reply"]
+    assert "sent to our team" not in response.json()["reply"]
+    assert db.lead.email == "sara@example.com"
+    assert db.notification.status == "failed"
+    assert db.notification.error_message == "Delivery failed due to a provider or connection error."
+
+
+def test_retry_succeeds_after_transient_notification_failure(monkeypatch):
+    from app.email.service import EmailProviderError, FakeEmailProvider
+
+    class RetryProvider(FakeEmailProvider):
+        def __init__(self):
+            super().__init__()
+            self.calls = 0
+
+        def send(self, recipient, subject, text, html):
+            self.calls += 1
+            if self.calls == 1:
+                raise EmailProviderError(transient=True)
+            return "message-retried"
+
+    provider = RetryProvider()
+    db, session = _mock_lead_chat(monkeypatch, provider)
+    monkeypatch.setattr(
+        "app.email.service.get_settings",
+        lambda: type("Settings", (), {"email_max_retries": 0})(),
+    )
+    # Keep lead-email configuration available to the service on both turns.
+    monkeypatch.setattr(
+        "app.leads.service.get_settings",
+        lambda: type("Settings", (), {"lead_email_to": "info@moinsystemsai.com"})(),
+    )
+    client = TestClient(app)
+    first = client.post(
+        "/api/v1/chat/messages",
+        json={"session_token": "session-valid-123456", "message": "How much does it cost?"},
+    )
+    assert first.json()["lead_state"]["state"] == "failed_retryable"
+    assert session.lead_state["state"] == "failed_retryable"
+    second = client.post(
+        "/api/v1/chat/messages",
+        json={"session_token": "session-valid-123456", "message": "Please retry"},
+    )
+    assert second.json()["lead_state"]["state"] == "submitted"
+    assert db.notification.status == "sent"
+    assert db.notification.provider_message_id == "message-retried"
+    assert provider.calls == 2
+    assert db.notification.attempts == 2
+
+
+def test_submitted_lead_does_not_resend_after_pricing_question(monkeypatch):
+    from app.email.service import FakeEmailProvider
+
+    provider = FakeEmailProvider()
+    db, session = _mock_lead_chat(monkeypatch, provider)
+    session.lead_state["state"] = "submitted"
+    db.notification = type(
+        "Notification",
+        (),
+        {
+            "status": "sent",
+            "provider_message_id": "already-sent",
+        },
+    )()
+    response = TestClient(app).post(
+        "/api/v1/chat/messages",
+        json={"session_token": "session-valid-123456", "message": "What is the next price?"},
+    )
+    assert response.status_code == 200
+    assert response.json()["lead_state"]["state"] == "submitted"
+    assert provider.sent_count == 0
+
+
+def test_lead_capture_submits_notification_in_same_request(monkeypatch):
+    import app.api.v1.leads as leads_module
+    from app.email.service import FakeEmailProvider
+
+    session = _lead_flow_session()
+    session.lead_state = {"state": "collecting", "collected_fields": []}
+    session.lead_data = {}
+    db = LeadFlowDB(session)
+    provider = FakeEmailProvider()
+    monkeypatch.setattr(leads_module, "Session", lambda *args, **kwargs: db)
+    monkeypatch.setattr(
+        leads_module,
+        "load_active_session",
+        lambda db, token, **kwargs: session,
+    )
+    monkeypatch.setattr("app.leads.service.get_email_provider", lambda: provider)
+    monkeypatch.setattr(
+        "app.leads.service.get_settings",
+        lambda: type("Settings", (), {"lead_email_to": "info@moinsystemsai.com"})(),
+    )
+    response = TestClient(app).post(
+        "/api/v1/lead-capture",
+        json={
+            "session_token": "session-valid-123456",
+            "full_name": "Sara Khan",
+            "email": "sara@example.com",
+            "contact_number": "+1 415 555 2671",
+        },
+    )
+    assert response.status_code == 200
+    assert response.json()["lead_state"]["state"] == "submitted"
+    assert "sent to our team" in response.json()["message"]
+    assert db.notification.status == "sent"
+    assert provider.sent_count == 1
 
 
 def test_chat_endpoint_rejects_empty_message():

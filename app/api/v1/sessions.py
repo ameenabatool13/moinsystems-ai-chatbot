@@ -3,12 +3,12 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, HTTPException
 from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.db.models import ChatSession
 from app.db.session import get_engine
 from app.schemas.lead import SessionCreateRequest, SessionCreateResponse
-from sqlalchemy.orm import Session
 
 router = APIRouter(tags=["sessions"])
 
@@ -17,8 +17,11 @@ class InvalidSessionError(Exception):
     pass
 
 
-def load_active_session(db, token: str) -> ChatSession:
-    session = db.scalar(select(ChatSession).where(ChatSession.session_token == token))
+def load_active_session(db, token: str, *, for_update: bool = False) -> ChatSession:
+    statement = select(ChatSession).where(ChatSession.session_token == token)
+    if for_update:
+        statement = statement.with_for_update()
+    session = db.scalar(statement)
     if session is None or session.status != "active":
         raise InvalidSessionError("unknown session")
     ttl = get_settings().session_ttl_hours

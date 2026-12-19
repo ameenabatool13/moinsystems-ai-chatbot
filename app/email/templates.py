@@ -7,7 +7,6 @@ def _safe(value, max_chars: int = 4000) -> str:
     if value is None:
         return ""
     text = re.sub(r"[\r\n\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", " ", str(value))
-    text = re.sub(r"(?i)\b(?:bcc|cc|to|from):[^,;\n]*", "", text)
     return html.escape(text[:max_chars].strip())
 
 
@@ -16,7 +15,8 @@ def sanitize_header(value: str, max_chars: int = 300) -> str:
 
 
 def render_notification(payload: dict) -> tuple[str, str, str]:
-    name = _safe(payload.get("full_name"))
+    raw_name = str(payload.get("full_name") or "")
+    name = _safe(raw_name)
     email = _safe(payload.get("email"))
     phone = _safe(payload.get("contact_number"))
     company = _safe(payload.get("company_name") or "Not provided")
@@ -29,7 +29,7 @@ def render_notification(payload: dict) -> tuple[str, str, str]:
     summary = _safe(payload.get("conversation_summary") or "Not provided")
     timestamp = payload.get("timestamp") or datetime.now(timezone.utc).isoformat()
 
-    subject = sanitize_header(f"Website lead follow-up: {name or 'Visitor'}")
+    subject = sanitize_header(f"Website lead follow-up: {raw_name or 'Visitor'}")
     text = (
         f"Name: {html.unescape(name)}\nEmail: {html.unescape(email)}\n"
         f"Contact number: {html.unescape(phone)}\nCompany: {html.unescape(company)}\n"

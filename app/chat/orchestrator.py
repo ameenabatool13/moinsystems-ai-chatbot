@@ -1,26 +1,28 @@
 import re
-from collections import defaultdict
 
 from app.chat.intent import Intent, detect_intent
 from app.chat.state import LeadState
 from app.core.config import get_settings
+from app.leads.service import extract_lead_fields
 from app.llm.base import LLMProvider
 from app.rag.context import build_context
-from app.rag.prompts import TOOL_POLICY, UNKNOWN_FALLBACK, build_prompt_layers
+from app.rag.prompts import (
+    UNKNOWN_FALLBACK,
+    UNKNOWN_FALLBACK_SUBMITTED,
+    build_prompt_layers,
+)
 from app.rag.retriever import retrieve
-from app.leads.service import extract_lead_fields
 
 
 class ChatOrchestrator:
     def __init__(self, provider: LLMProvider) -> None:
         self.provider = provider
-        self._history: dict[str, list[dict[str, str]]] = defaultdict(list)
-        self._lead_states: dict[str, LeadState] = defaultdict(LeadState)
 
-    def _format_answer(self, text: str) -> str:
+    def _format_answer(self, text: str, record_ids=()) -> str:
         text = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", "", text).strip()
         text = re.sub(r"\[Source\s+\d+\]", "", text)
-        text = re.sub(r"\b(?:[a-z]+_)?\d{3,}\b", "", text)
+        for record_id in sorted(set(record_ids), key=len, reverse=True):
+            text = text.replace(record_id, "")
         if len(text) > 4000:
             text = text[:4000].rsplit(" ", 1)[0].rstrip() + "..."
         return text
@@ -33,11 +35,12 @@ class ChatOrchestrator:
         history: list[dict[str, str]] | None = None,
         lead_state: LeadState | None = None,
         lead_data: dict | None = None,
+        telemetry: dict | None = None,
     ) -> tuple[str, Intent, dict]:
         settings = get_settings()
         intent = detect_intent(message)
-        if history is None:
-            history = self._history[session_token][-settings.conversation_history_messages:]
+        history = history or []
+        history = history[-settings.conversation_history_messages:]
         history = [
             {
                 "role": turn["role"],
@@ -46,21 +49,36 @@ class ChatOrchestrator:
             for turn in history
         ]
 
-        lead_state = lead_state or self._lead_states[session_token]
+        lead_state = lead_state or LeadState()
         lead_data = extract_lead_fields(message, lead_data)
-        if intent in {Intent.PRICING_QUOTE, Intent.HIGH_BUYING_INTENT}:
+        if lead_state.state != "submitted" and intent in {
+            Intent.PRICING_QUOTE,
+            Intent.HIGH_BUYING_INTENT,
+        }:
             lead_state.state = "collecting"
         for field_name in ("full_name", "email", "contact_number"):
             if lead_data.get(field_name):
                 lead_state.collected_fields.add(field_name)
-        if lead_state.collected_fields.issuperset({"full_name", "email", "contact_number"}):
+        if (
+            lead_state.state != "submitted"
+            and lead_state.collected_fields.issuperset({"full_name", "email", "contact_number"})
+            and lead_state.state != "failed_retryable"
+        ):
             lead_state.state = "ready"
         lead_state_data = lead_state.as_dict()
 
         retrieval = retrieve(message, history=history)
+        if telemetry is not None:
+            telemetry["retrieval_count"] = len(retrieval.chunks)
         if retrieval.no_context:
             final_intent = Intent.FALLBACK
-            reply = UNKNOWN_FALLBACK
+            reply = (
+                UNKNOWN_FALLBACK_SUBMITTED
+                if lead_state.state == "submitted"
+                else UNKNOWN_FALLBACK
+            )
+            if telemetry is not None:
+                telemetry["tool_outcome"] = "fallback"
         else:
             final_intent = intent
             context = build_context(retrieval.chunks)
@@ -75,15 +93,24 @@ class ChatOrchestrator:
                 lead_state=lead_state_data,
                 user_message=message,
             )
-            text, _ = self.provider.generate(
-                messages,
-                max_tokens=settings.llm_max_tokens,
-                temperature=settings.llm_temperature,
-                timeout=settings.llm_timeout_seconds,
+            try:
+                text, _ = self.provider.generate(
+                    messages,
+                    max_tokens=settings.llm_max_tokens,
+                    temperature=settings.llm_temperature,
+                    timeout=settings.llm_timeout_seconds,
+                )
+            except Exception:
+                if telemetry is not None:
+                    telemetry["tool_outcome"] = "failed"
+                raise
+            if telemetry is not None:
+                telemetry["tool_outcome"] = "success"
+            reply = self._format_answer(
+                text, (chunk.record_id for chunk in retrieval.chunks)
             )
-            reply = self._format_answer(text)
 
-        if lead_state.state == "collecting":
+        if lead_state.state == "collecting" and not retrieval.no_context:
             missing = lead_state.as_dict()["missing_fields"]
             if missing:
                 prompt = {
@@ -93,6 +120,4 @@ class ChatOrchestrator:
                 }[missing[0]]
                 reply = reply.rstrip() + " " + prompt
 
-        self._history[session_token].append({"role": "user", "content": message})
-        self._history[session_token].append({"role": "assistant", "content": reply})
         return reply, final_intent, lead_state_data

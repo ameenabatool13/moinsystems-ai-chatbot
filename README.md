@@ -107,8 +107,10 @@ follow-up email delivery and are never submitted to a CRM.
 
 Day 6 email and security settings are documented in `.env.example`.
 Use `EMAIL_PROVIDER=fake` for offline tests. SMTP credentials are only needed
-for live email delivery. Internal notification and reindex endpoints require
-`APP_SECRET`- or `ADMIN_TOKEN`-based authorization headers.
+for live email delivery. The lead-notification endpoint requires the separate `INTERNAL_TOKEN`, and
+admin endpoints require `ADMIN_TOKEN`. Staging and production also require an
+`APP_SECRET` of at least 32 characters. Live reindexing is not implemented and
+returns `501 Not Implemented`.
 
 The health endpoint returns `200` when the database is reachable and `503` when it is not. It never exposes connection details.
 
@@ -148,8 +150,12 @@ All settings come from environment variables (see `.env.example`). The main ones
 | `DATABASE_URL` | PostgreSQL connection string |
 | `ALLOWED_ORIGINS` | Comma-separated list of allowed frontend origins |
 | `LLM_PROVIDER` | `openai` or `anthropic` |
+| `OPENAI_MODEL` / `ANTHROPIC_MODEL` | Model selected for the corresponding LLM provider |
 | `EMBEDDING_PROVIDER` | `openai` (real) or `fake` (pipeline testing only) |
 | `EMBEDDING_MODEL` / `EMBEDDING_DIM` | Embedding model and its vector size |
+| `APP_SECRET` | At least 32 characters in staging and production |
+| `INTERNAL_TOKEN` / `ADMIN_TOKEN` | Separate tokens for internal notification and admin endpoints |
+| `TRUSTED_PROXY` | Set true only when a trusted proxy supplies `X-Forwarded-For` |
 
 ## Notes
 
