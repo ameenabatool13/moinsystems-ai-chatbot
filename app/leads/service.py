@@ -33,10 +33,9 @@ def extract_lead_fields(
         r"interested|looking|not|trying|ready|wondering|hi|hello|yes|no|"
         r"a|an|the|from|in|here"
     )
-    name_prefix = re.match(
-        r"(?i)^(?:my name is|this is|i am)\s+(.+)$",
-        text,
-    )
+    name_prefix = re.match(r"(?i)^my name is\s+(.+)$", text)
+    if name_prefix is None and expected_field == "full_name":
+        name_prefix = re.match(r"(?i)^(?:i\s+am|i['’]?m)\s+(.+)$", text)
     name = None
     if name_prefix:
         candidate = re.match(
@@ -82,7 +81,10 @@ def extract_lead_fields(
     ):
         data["full_name"] = name.title()
 
-    for phone_match in re.finditer(r"(?<![\w+])\+?\d(?:[\d\s().-]*\d)?(?!\w)", text):
+    for phone_match in re.finditer(
+        r"(?<![\w+])\+?\(?\d(?:[\d\s().-]*\d)?(?!\w)",
+        text,
+    ):
         formatted_phone = phone_match.group(0).strip()
         compact_phone = re.sub(r"[\s().-]", "", formatted_phone)
         if not re.fullmatch(r"\+?\d{10,15}", compact_phone):

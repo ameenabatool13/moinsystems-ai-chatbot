@@ -75,6 +75,12 @@ def test_phone_extraction_preserves_original_format(message):
     assert data["contact_number"] == message
 
 
+def test_phone_extraction_preserves_leading_parenthesis():
+    message = "(021) 3456 7890"
+    data = extract_lead_fields(message)
+    assert data["contact_number"] == message
+
+
 @pytest.mark.parametrize(
     ("message", "expected_timeline", "expected_budget"),
     [
@@ -99,34 +105,64 @@ def test_timeline_and_budget_require_explicit_phrasing(
 
 
 @pytest.mark.parametrize(
-    ("message", "expected"),
+    ("message", "expected", "expected_field"),
     [
-        ("I am interested in a chatbot", None),
-        ("I'm looking for an AI agent", None),
-        ("My name is Sara Khan and my number is 0300 1234567", "Sara Khan"),
-        ("This is Ameen Bashir, email ameen@example.com", "Ameen Bashir"),
-        ("I am Sara Khan phone 03001234567", "Sara Khan"),
-        ("My name is Sara Khan Ali Malik Smith", None),
-        ("My name is sara khan", "Sara Khan"),
-        ("My name is Here for help", None),
-        ("I am Sara Khan today", "Sara Khan"),
-        ("I am Interested in a chatbot", None),
-        ("I am Looking for an AI agent", None),
-        ("I am Not ready", None),
-        ("I am Trying to find a vendor", None),
-        ("I am A chatbot builder", None),
-        ("I am An AI agent", None),
-        ("I am The project manager", None),
-        ("I am From Lahore", None),
-        ("I am In a meeting", None),
-        ("I am Ready to help", None),
-        ("I am Here to help", None),
-        ("I am Wondering about pricing", None),
+        ("I am interested in a chatbot", None, None),
+        ("I'm looking for an AI agent", None, None),
+        ("My name is Sara Khan and my number is 0300 1234567", "Sara Khan", None),
+        ("This is Ameen Bashir, email ameen@example.com", None, None),
+        ("I am Sara Khan phone 03001234567", "Sara Khan", "full_name"),
+        ("My name is Sara Khan Ali Malik Smith", None, None),
+        ("My name is sara khan", "Sara Khan", None),
+        ("My name is Here for help", None, None),
+        ("I am Sara Khan today", "Sara Khan", "full_name"),
+        ("I am Interested in a chatbot", None, None),
+        ("I am Looking for an AI agent", None, None),
+        ("I am Not ready", None, None),
+        ("I am Trying to find a vendor", None, None),
+        ("I am A chatbot builder", None, None),
+        ("I am An AI agent", None, None),
+        ("I am The project manager", None, None),
+        ("I am From Lahore", None, None),
+        ("I am In a meeting", None, None),
+        ("I am Ready to help", None, None),
+        ("I am Here to help", None, None),
+        ("I am Wondering about pricing", None, None),
     ],
 )
-def test_name_extraction_accepts_only_capitalized_names(message, expected):
-    data = extract_lead_fields(message)
+def test_name_extraction_accepts_only_capitalized_names(
+    message, expected, expected_field
+):
+    data = extract_lead_fields(message, expected_field=expected_field)
     assert data.get("full_name") == expected
+
+
+@pytest.mark.parametrize(
+    ("message", "expected_field", "expected_name"),
+    [
+        ("I'm Sara", "full_name", "Sara"),
+        ("I’m Sara", "full_name", "Sara"),
+        ("Im Sara", "full_name", "Sara"),
+        ("I'm Sara", None, None),
+        ("I’m Sara", None, None),
+        ("Im Sara", None, None),
+    ],
+)
+def test_im_name_prefix_is_stripped_and_requires_expected_field(
+    message, expected_field, expected_name
+):
+    data = extract_lead_fields(message, expected_field=expected_field)
+    assert data.get("full_name") == expected_name
+    if expected_name:
+        assert not data["full_name"].upper().startswith("I'M")
+
+
+@pytest.mark.parametrize(
+    "message",
+    ["This is great", "I am Pakistani", "I'm happy with the service"],
+)
+def test_name_phrases_without_expected_field_do_not_set_name(message):
+    assert "full_name" not in extract_lead_fields(message)
 
 
 def test_unrelated_question_preserves_capture_state(monkeypatch):
