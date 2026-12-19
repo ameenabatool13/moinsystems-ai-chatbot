@@ -18,9 +18,16 @@ class Settings(BaseSettings):
     database_url: str
 
     # LLM / embeddings
-    llm_provider: Literal["openai", "anthropic"] = "openai"
     openai_api_key: str = ""
     anthropic_api_key: str = ""
+    llm_provider: Literal["openai", "anthropic", "fake"] = "openai"
+    llm_timeout_seconds: float = 30.0
+    llm_max_retries: int = 2
+    llm_max_tokens: int = 800
+    llm_temperature: float = 0.2
+    conversation_history_messages: int = 6
+    conversation_message_max_chars: int = 2000
+    chat_message_max_chars: int = 2000
     embedding_model: str = "text-embedding-3-small"
     embedding_dim: int = 1536
     embedding_provider: Literal["openai", "fake"] = "openai"

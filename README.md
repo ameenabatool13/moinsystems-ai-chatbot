@@ -86,6 +86,16 @@ Then open:
 - Health check: http://127.0.0.1:8000/api/v1/health
 - API docs (not available when `APP_ENV=production`): http://127.0.0.1:8000/docs
 
+The chat endpoint is `POST /api/v1/chat/messages`. Send a Pydantic-validated JSON
+body containing `session_token` and `message`:
+
+```json
+{"session_token":"replace-with-your-session-token","message":"What services do you offer?"}
+```
+
+Set `LLM_PROVIDER=fake` for offline tests. `openai` and `anthropic` require the
+corresponding API key and are switchable without code changes.
+
 The health endpoint returns `200` when the database is reachable and `503` when it is not. It never exposes connection details.
 
 ## Run the tests
