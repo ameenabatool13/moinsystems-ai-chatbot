@@ -77,11 +77,11 @@
 .mc-error-actions { display: flex; gap: 8px; }
 
 /* Lead form */
-.mc-lead { padding: 12px 14px 14px; border-top: 1px solid var(--mc-border); background: var(--mc-surface); max-height: 46%; overflow-y: auto; }
+.mc-lead { padding: 12px; border-top: 1px solid var(--mc-border); background: var(--mc-surface); }
 .mc-lead-title { margin: 0 0 10px; font-weight: 600; }
-.mc-field { margin-bottom: 10px; }
+.mc-field { margin-bottom: 8px; }
 .mc-field label { display: block; margin-bottom: 4px; font-size: 13px; font-weight: 600; }
-.mc-field input { width: 100%; padding: 10px 12px; border: 1px solid #8a93a3; border-radius: 8px; background: #fff; }
+.mc-field input { width: 100%; padding: 8px 10px; border: 1px solid #8a93a3; border-radius: 8px; background: #fff; }
 .mc-field input[aria-invalid="true"] { border-color: var(--mc-error); border-width: 2px; }
 .mc-field-error { margin: 4px 0 0; font-size: 13px; color: var(--mc-error); }
 .mc-lead-actions { display: flex; gap: 8px; align-items: center; }

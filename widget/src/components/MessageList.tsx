@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import type { StoredMessage } from "../storage";
 
 interface Props {
@@ -6,18 +6,20 @@ interface Props {
   greeting: string;
   showTimestamps: boolean;
   typing: boolean;
+  leadForm?: ReactNode;
 }
 
 const time = (ts: number) =>
   new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
-export function MessageList({ messages, greeting, showTimestamps, typing }: Props) {
+export function MessageList({ messages, greeting, showTimestamps, typing, leadForm }: Props) {
   const ref = useRef<HTMLDivElement>(null);
+  const hasLeadForm = leadForm !== undefined;
 
   useEffect(() => {
     const el = ref.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [messages.length, typing]);
+  }, [messages.length, typing, hasLeadForm]);
 
   return (
     <div className="mc-scroll" ref={ref} tabIndex={0} aria-label="Conversation">
@@ -38,6 +40,7 @@ export function MessageList({ messages, greeting, showTimestamps, typing }: Prop
           </li>
         ))}
       </ol>
+      {leadForm}
       {typing && (
         <div className="mc-typing" role="status">
           <span className="mc-dots" aria-hidden="true"><i /><i /><i /></span>

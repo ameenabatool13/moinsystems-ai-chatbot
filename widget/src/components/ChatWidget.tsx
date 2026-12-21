@@ -119,6 +119,16 @@ export function ChatWidget(config: WidgetConfig) {
           greeting={greeting}
           showTimestamps={showTimestamps}
           typing={chat.sending}
+          leadForm={
+            showLead ? (
+              <LeadForm
+                missing={missing}
+                sending={chat.leadSending}
+                onSubmit={chat.submitLead}
+                onDismiss={() => setLeadDismissed(true)}
+              />
+            ) : undefined
+          }
         />
 
         {chat.error && (
@@ -140,15 +150,6 @@ export function ChatWidget(config: WidgetConfig) {
               </button>
             </div>
           </div>
-        )}
-
-        {showLead && (
-          <LeadForm
-            missing={missing}
-            sending={chat.leadSending}
-            onSubmit={chat.submitLead}
-            onDismiss={() => setLeadDismissed(true)}
-          />
         )}
 
         <Composer
