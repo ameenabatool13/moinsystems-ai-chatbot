@@ -1,0 +1,59 @@
+# Render Blueprint for the MoinSystems AI chatbot API (staging).
+# The PostgreSQL database is created by hand in the Render dashboard (see docs/deployment.md),
+# then its connection string is pasted into DATABASE_URL. Secrets marked sync:false are
+# entered in the dashboard and are never stored in this file.
+services:
+  - type: web
+    name: moin-ai-chatbot-api
+    runtime: python
+    # Choose the instance plan in the dashboard. Check Render's current plan list and limits.
+    buildCommand: pip install -r requirements.txt
+    # Runs alembic before the new version receives traffic. If your Render plan does not offer a
+    # pre-deploy command, delete this line and use the alternative start command in docs/deployment.md.
+    preDeployCommand: alembic upgrade head
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/v1/health
+    autoDeploy: false
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.9
+      - key: APP_ENV
+        value: staging
+      # Render generates strong random values. The app refuses to start outside local
+      # without APP_SECRET (32+ chars) and ADMIN_TOKEN.
+      - key: APP_SECRET
+        generateValue: true
+      - key: ADMIN_TOKEN
+        generateValue: true
+      - key: INTERNAL_TOKEN
+        generateValue: true
+      - key: DATABASE_URL
+        sync: false
+      - key: ALLOWED_ORIGINS
+        sync: false
+      - key: LLM_PROVIDER
+        value: openai
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: EMBEDDING_PROVIDER
+        value: openai
+      - key: EMAIL_PROVIDER
+        value: smtp
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USERNAME
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: SMTP_FROM
+        sync: false
+      - key: LEAD_EMAIL_TO
+        value: info@moinsystemsai.com
+      - key: LOG_LEVEL
+        value: INFO
+      # Behind Render's proxy every request would otherwise look like the same IP and the
+      # per-IP rate limit would throttle all visitors together. Verify in staging (see docs).
+      - key: TRUSTED_PROXY
+        value: "true"
