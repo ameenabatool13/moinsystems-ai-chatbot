@@ -159,7 +159,7 @@ def run_checks(
     if check_rate_limit:
         codes, retry_after = [], None
         for _ in range(25):
-            r = client.post(f"{API}/chat/messages", json={"session_token": token, "message": "hello"})
+            r = client.post(f"{API}/chat/messages", json={"session_token": token, "message": "hello"}, headers={"Origin": origin})
             codes.append(r.status_code)
             if r.status_code == 429:
                 retry_after = r.headers.get("retry-after")
