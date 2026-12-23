@@ -46,6 +46,18 @@ def _openai_embeddings(texts: list[str]) -> list[list[float]]:
     return []  # unreachable, keeps type checkers happy
 
 
+def _local_embeddings(texts: list[str]) -> list[list[float]]:
+    """In-process model (fastembed). No API key needed."""
+    try:
+        from app.rag.local_embeddings import local_embeddings
+
+        return local_embeddings(texts)
+    except ImportError as exc:
+        raise EmbeddingError("fastembed is not installed. Run: pip install -r requirements.txt") from exc
+    except Exception as exc:
+        raise EmbeddingError(f"Local embedding failed: {type(exc).__name__}") from exc
+
+
 def _validate(vectors: list[list[float]], expected_count: int, dim: int) -> None:
     if len(vectors) != expected_count:
         raise EmbeddingError(
@@ -75,6 +87,8 @@ def embed_texts(texts: list[str]) -> list[list[float]]:
         batch = texts[start : start + BATCH_SIZE]
         if settings.embedding_provider == "fake":
             vectors = [_fake_embedding(t, dim) for t in batch]
+        elif settings.embedding_provider == "local":
+            vectors = _local_embeddings(batch)
         else:
             vectors = _openai_embeddings(batch)
         _validate(vectors, len(batch), dim)

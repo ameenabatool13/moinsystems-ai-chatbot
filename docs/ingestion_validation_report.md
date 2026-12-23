@@ -1,8 +1,8 @@
 # Ingestion Validation Report
 
-- Generated: 2026-12-16T09:25:01+00:00
+- Generated: 2026-12-23T10:17:15+00:00
 - Dataset file: rag_dataset_v2.jsonl
-- Embedding provider/model: fake / text-embedding-3-small (1536 dimensions)
+- Embedding provider/model: local / BAAI/bge-small-en-v1.5 (384 dimensions)
 
 ## Checks
 
@@ -12,7 +12,7 @@
 | Chunk count matches dataset | PASS | 99 in DB, 99 in file |
 | No duplicate record IDs | PASS | 99 distinct of 99 |
 | No null embeddings | PASS | 0 null |
-| Vector dimensions match settings | PASS | found [1536], expected 1536 |
+| Vector dimensions match settings | PASS | found [384], expected 384 |
 | Required metadata present | PASS | 0 chunk(s) incomplete |
 | Dataset version recorded | PASS | v2 (active) |
 | HNSW index exists | PASS | ix_knowledge_chunk_embedding_hnsw |
@@ -20,5 +20,4 @@
 
 ## Warnings
 
-- Embeddings were made with the FAKE provider. They are valid for testing the pipeline only. Re-run ingestion with a real provider before retrieval.
 - Records flagged requires_verified_source_material: phase2_portfolio_001, phase2_techstack_001

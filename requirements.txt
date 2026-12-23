@@ -18,3 +18,6 @@ openai==3.69.1
 anthropic==2.21.0
 httpx==0.29.0
 python-dotenv==1.2.4
+
+# Local embeddings (ONNX, CPU, no API key)
+fastembed==0.10.0

@@ -142,3 +142,19 @@ def test_empty_candidates_do_not_crash():
     summary = summarize(results, 0.30)
     assert summary["strict_top5"] == 0
     assert summary["current_rejected"] == 1
+
+
+def test_approved_jsonl_file_loads_like_the_workbook(tmp_path):
+    path = tmp_path / "approved.jsonl"
+    path.write_text(
+        json.dumps({"id": "EVAL-001", "kind": "approved", "query": "What does MoinSystems AI do?", "expected": "company_001", "expected_intent": "company_overview"}) + "\n\n",
+        encoding="utf-8",
+    )
+    cases = load_approved_cases(path)
+    assert len(cases) == 1 and cases[0].kind == "approved" and cases[0].expected_intent == "company_overview"
+
+
+def test_sweep_reaches_high_thresholds_for_local_models():
+    from scripts.evaluate_rag import SWEEP
+
+    assert SWEEP[0] == 0.10 and SWEEP[-1] == 0.90

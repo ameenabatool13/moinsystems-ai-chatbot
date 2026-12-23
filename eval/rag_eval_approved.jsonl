@@ -1,0 +1,32 @@
+{"id": "EVAL-001", "kind": "approved", "query": "What does MoinSystems AI do?", "expected": "company_001", "expected_intent": "company_overview"}
+{"id": "EVAL-002", "kind": "approved", "query": "Do you build custom software?", "expected": "faq_001", "expected_intent": "faq"}
+{"id": "EVAL-003", "kind": "approved", "query": "Can you build a SaaS product?", "expected": "faq_004", "expected_intent": "faq"}
+{"id": "EVAL-004", "kind": "approved", "query": "Can you build an AI agent for lead qualification?", "expected": "service_006", "expected_intent": "ai_agents"}
+{"id": "EVAL-005", "kind": "approved", "query": "Do you build AI chatbots?", "expected": "service_007", "expected_intent": "ai_chatbots"}
+{"id": "EVAL-006", "kind": "approved", "query": "Can you make an AI voice agent?", "expected": "faq_007", "expected_intent": "faq"}
+{"id": "EVAL-007", "kind": "approved", "query": "Do you work with n8n?", "expected": "faq_008", "expected_intent": "faq"}
+{"id": "EVAL-008", "kind": "approved", "query": "Can n8n connect my CRM to AI?", "expected": "service_010", "expected_intent": "n8n_automation"}
+{"id": "EVAL-009", "kind": "approved", "query": "Can you integrate Shopify?", "expected": "faq_010", "expected_intent": "faq"}
+{"id": "EVAL-010", "kind": "approved", "query": "Do you develop APIs?", "expected": "service_011", "expected_intent": "api_development_and_integrations"}
+{"id": "EVAL-011", "kind": "approved", "query": "Can you build a mobile app?", "expected": "faq_003", "expected_intent": "faq"}
+{"id": "EVAL-012", "kind": "approved", "query": "Do you provide UI UX design?", "expected": "faq_015", "expected_intent": "faq"}
+{"id": "EVAL-013", "kind": "approved", "query": "Can you deploy my application?", "expected": "faq_016", "expected_intent": "faq"}
+{"id": "EVAL-014", "kind": "approved", "query": "Can you maintain existing software?", "expected": "faq_017", "expected_intent": "faq"}
+{"id": "EVAL-015", "kind": "approved", "query": "Can you modernize an old application?", "expected": "service_020", "expected_intent": "software_modernization"}
+{"id": "EVAL-016", "kind": "approved", "query": "How much does a project cost?", "expected": "phase2_pricing_001", "expected_intent": "pricing"}
+{"id": "EVAL-017", "kind": "approved", "query": "I need a quote for an AI chatbot.", "expected": "phase2_pricing_001", "expected_intent": "quote_request"}
+{"id": "EVAL-018", "kind": "approved", "query": "We manually process leads. Can you automate this?", "expected": "conversation_002", "expected_intent": "conversation_example"}
+{"id": "EVAL-019", "kind": "approved", "query": "I want to hire MoinSystems AI.", "expected": "lead_004", "expected_intent": "human_handoff"}
+{"id": "EVAL-020", "kind": "approved", "query": "What technologies do you use?", "expected": "tech_001", "expected_intent": "technology_stack"}
+{"id": "EVAL-021", "kind": "approved", "query": "What databases can you work with?", "expected": "tech_003", "expected_intent": "technology_stack"}
+{"id": "EVAL-022", "kind": "approved", "query": "What is your development process?", "expected": "process_001", "expected_intent": "process"}
+{"id": "EVAL-023", "kind": "approved", "query": "I have an existing application and want to add AI.", "expected": "faq_009", "expected_intent": "faq"}
+{"id": "EVAL-024", "kind": "approved", "query": "Can you build an MVP?", "expected": "faq_014", "expected_intent": "faq"}
+{"id": "EVAL-025", "kind": "approved", "query": "Do you develop e-commerce systems?", "expected": "service_012", "expected_intent": "e-commerce_development"}
+{"id": "EVAL-026", "kind": "approved", "query": "Can you build custom Shopify functionality?", "expected": "service_013", "expected_intent": "shopify_development"}
+{"id": "EVAL-027", "kind": "approved", "query": "Do you handle backend development?", "expected": "service_014", "expected_intent": "backend_development"}
+{"id": "EVAL-028", "kind": "approved", "query": "Can you handle cloud and DevOps?", "expected": "service_017", "expected_intent": "cloud_and_devops"}
+{"id": "EVAL-029", "kind": "approved", "query": "I want to know your project pricing. What information do you need?", "expected": "phase2_pricing_001", "expected_intent": "pricing"}
+{"id": "EVAL-030", "kind": "approved", "query": "I want to start a project. Can you contact me?", "expected": "phase2_lead_capture_001", "expected_intent": "lead_capture"}
+{"id": "EVAL-031", "kind": "approved", "query": "Send my project information to your team.", "expected": "phase2_email_001", "expected_intent": "lead_notification"}
+{"id": "EVAL-032", "kind": "approved", "query": "Can I see your previous projects?", "expected": "phase2_portfolio_001", "expected_intent": "portfolio_question"}

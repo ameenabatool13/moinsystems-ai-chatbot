@@ -1,15 +1,16 @@
 # Render Blueprint for the MoinSystems AI chatbot API (staging).
 # The PostgreSQL database is created by hand in the Render dashboard (see docs/deployment.md),
-# then its connection string is pasted into DATABASE_URL. Secrets marked sync:false are
-# entered in the dashboard and are never stored in this file.
+# then its connection string is pasted into DATABASE_URL. Values marked sync:false are entered
+# in the dashboard and are never stored in this file.
 services:
   - type: web
     name: moin-ai-chatbot-api
     runtime: python
-    # Choose the instance plan in the dashboard. Check Render's current plan list and limits.
-    buildCommand: pip install -r requirements.txt
-    # Runs alembic before the new version receives traffic. If your Render plan does not offer a
-    # pre-deploy command, delete this line and use the alternative start command in docs/deployment.md.
+    # Choose the instance plan in the dashboard. The local embedding model needs memory (see docs/deployment.md).
+    # The build downloads the embedding model into .model_cache inside the project folder.
+    buildCommand: pip install -r requirements.txt && python -m scripts.download_embedding_model
+    # Runs alembic before the new version receives traffic. If your plan has no pre-deploy command,
+    # delete this line and use the alternative start command in docs/deployment.md.
     preDeployCommand: alembic upgrade head
     startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /api/v1/health
@@ -31,12 +32,24 @@ services:
         sync: false
       - key: ALLOWED_ORIGINS
         sync: false
+      # Embeddings run inside the service, no key needed.
+      - key: EMBEDDING_PROVIDER
+        value: local
+      - key: EMBEDDING_MODEL
+        value: BAAI/bge-small-en-v1.5
+      - key: EMBEDDING_DIM
+        value: "384"
+      - key: EMBEDDING_CACHE_DIR
+        value: .model_cache
+      # The chat LLM is still undecided. Set openai or anthropic plus its key in the dashboard,
+      # or fake for a smoke test without real answers.
       - key: LLM_PROVIDER
-        value: openai
+        sync: false
       - key: OPENAI_API_KEY
         sync: false
-      - key: EMBEDDING_PROVIDER
-        value: openai
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      # Staging email goes through the developer's own mailbox, to the developer's own address.
       - key: EMAIL_PROVIDER
         value: smtp
       - key: SMTP_HOST
@@ -50,10 +63,10 @@ services:
       - key: SMTP_FROM
         sync: false
       - key: LEAD_EMAIL_TO
-        value: info@moinsystemsai.com
+        sync: false
       - key: LOG_LEVEL
         value: INFO
-      # Behind Render's proxy every request would otherwise look like the same IP and the
+      # Behind the platform's proxy every request would otherwise look like the same IP and the
       # per-IP rate limit would throttle all visitors together. Verify in staging (see docs).
       - key: TRUSTED_PROXY
         value: "true"

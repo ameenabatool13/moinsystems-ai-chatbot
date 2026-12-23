@@ -1,11 +1,12 @@
 """Day 3 Step 6 / Day 8 task 8.3: measure retrieval quality and pick the threshold.
 
 Needs REAL embeddings and an ingested database, so run it after:
-  EMBEDDING_PROVIDER=openai + OPENAI_API_KEY in .env, then python -m scripts.ingest_rag
+  EMBEDDING_PROVIDER=local (or openai) in .env, then python -m scripts.ingest_rag
+The retrieval evaluation does not call the chat LLM, so no LLM key is needed.
 
 Usage (from the repo root, with .venv active):
   python -m scripts.evaluate_rag
-  python -m scripts.evaluate_rag --eval-file data/MoinSystems_RAG_Dataset_v2.xlsx
+  python -m scripts.evaluate_rag --eval-file data/MoinSystems_RAG_Dataset_v2.xlsx   (reads the original workbook instead)
 
 Outputs docs/rag_evaluation_report.md and docs/rag_evaluation_results.csv.
 The retriever is only read from, nothing is written to the database.
@@ -20,11 +21,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-DEFAULT_EVAL_FILE = Path("data/MoinSystems_RAG_Dataset_v2.xlsx")
+DEFAULT_EVAL_FILE = Path("eval/rag_eval_approved.jsonl")
 DEFAULT_EXTRA = Path("eval/rag_eval_extra.jsonl")
 DEFAULT_ALIASES = Path("eval/rag_eval_aliases.json")
 EVAL_SHEET = "RAG_Evaluation"
-SWEEP = [round(0.10 + 0.05 * i, 2) for i in range(11)]  # 0.10 .. 0.60
+SWEEP = [round(0.10 + 0.05 * i, 2) for i in range(17)]  # 0.10 .. 0.90 (local models often score higher than OpenAI)
 
 # Records the lead has not confirmed yet. Reported separately, never hidden.
 CRM_WORDING_RECORDS = {"phase2_pricing_001", "phase2_lead_capture_001", "phase2_email_001"}
@@ -77,7 +78,29 @@ class EvalResult:
         return any(score >= threshold for _, score in self.ranked)
 
 
+def _cases_from_jsonl(path: Path, default_kind: str) -> list[EvalCase]:
+    cases = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        data = json.loads(line)
+        cases.append(
+            EvalCase(
+                id=data["id"],
+                query=data["query"],
+                expected=data.get("expected"),
+                kind=data.get("kind", default_kind),
+                history=data.get("history", []),
+                expected_intent=data.get("expected_intent"),
+            )
+        )
+    return cases
+
+
 def load_approved_cases(path: Path) -> list[EvalCase]:
+    if path.suffix.lower() == ".jsonl":
+        return _cases_from_jsonl(path, "approved")
     import openpyxl
 
     workbook = openpyxl.load_workbook(path, read_only=True, data_only=True)
@@ -115,22 +138,7 @@ def load_approved_cases(path: Path) -> list[EvalCase]:
 def load_extra_cases(path: Path) -> list[EvalCase]:
     if not path.exists():
         return []
-    cases = []
-    for line in path.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        data = json.loads(line)
-        cases.append(
-            EvalCase(
-                id=data["id"],
-                query=data["query"],
-                expected=data.get("expected"),
-                kind=data.get("kind", "extra"),
-                history=data.get("history", []),
-            )
-        )
-    return cases
+    return _cases_from_jsonl(path, "extra")
 
 
 def load_aliases(path: Path) -> dict[str, list[str]]:

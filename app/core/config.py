@@ -32,9 +32,10 @@ class Settings(BaseSettings):
     conversation_message_max_chars: int = 2000
     chat_message_max_chars: int = 2000
     session_ttl_hours: int = 24
-    embedding_model: str = "text-embedding-3-small"
-    embedding_dim: int = 1536
-    embedding_provider: Literal["openai", "fake"] = "openai"
+    embedding_model: str = "BAAI/bge-small-en-v1.5"
+    embedding_dim: int = 384
+    embedding_provider: Literal["local", "openai", "fake"] = "local"
+    embedding_cache_dir: str = ""
     retrieval_top_k: int = 5
     retrieval_min_score: float = 0.30
     # Email
